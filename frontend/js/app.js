@@ -1,5 +1,6 @@
 import { api, clearSession, login, logout, refreshSession, register } from './api.js';
 import { enableNoteMovement, fitCanvas, placeNote } from './notes.js';
+import { renderMessages } from './messages.js';
 
 const $ = (id) => document.getElementById(id);
 const modal = $('modal-view');
@@ -194,6 +195,7 @@ function renderList(list, tasks, board) {
     });
     note.append(form);
   }
+  note.append(renderMessages(list._id, user.id));
   return note;
 }
 
@@ -212,7 +214,7 @@ async function selectBoard(boardId) {
   $('board-select').value = activeBoard?._id || '';
   $('form-list').hidden = true;
   $('btn-invite').hidden = true;
-  $('board-heading').textContent = activeBoard?.boardName +" Hearth" || 'Your Hearth';
+  $('board-heading').textContent = activeBoard ? `${activeBoard.boardName} Hearth` : 'Your Hearth';
   if (!activeBoard) {
     $('app-status').textContent = '';
     return;

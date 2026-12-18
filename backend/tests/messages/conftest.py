@@ -1,0 +1,83 @@
+import asyncio
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, Mock
+
+import pytest
+from app.api.deps import current_identity
+from app.core.security import utcnow
+from app.main import create_app
+from app.services import message
+from bson import ObjectId
+from fastapi.testclient import TestClient
+
+
+@pytest.fixture
+def message_service(monkeypatch):
+    """Mock IO/authorization boundaries, not the service under test.
+
+    Transaction execution here is just control flow; only e2e tests prove
+    commit, rollback, live identity and membership behavior.
+    """
+    actor, list_id, message_id = ObjectId(), ObjectId(), ObjectId()
+    row = {
+        "_id": message_id,
+        "listID": list_id,
+        "userID": actor,
+        "createdAt": utcnow(),
+        "message": "Original",
+        "deleted": False,
+        "replyTo": None,
+    }
+    database = SimpleNamespace(messages=AsyncMock(), users=AsyncMock())
+    database.messages.find_one.return_value = row.copy()
+    database.users.find_one.return_value = {"_id": actor, "name": "Alice"}
+    access = Mock(actor=AsyncMock(return_value=actor), todo_list=AsyncMock())
+    tx, identity = object(), object()
+
+    async def transaction(operation):
+        return await operation(tx)
+
+    access.auth.transaction = AsyncMock(side_effect=transaction)
+    monkeypatch.setattr(message, "ResourceAccess", Mock(return_value=access))
+
+    def invoke(operation, target=None, changes=None, **kwargs):
+        handler = getattr(message, operation, None)
+        assert callable(handler), f"Message service must implement {operation}"
+        args = [str(message_id if target is None else target)]
+        if changes is not None:
+            args.append(changes)
+        return asyncio.run(
+            handler(*args, identity=identity, database=database, **kwargs)
+        )
+
+    return SimpleNamespace(
+        db=database,
+        access=access,
+        actor=actor,
+        list_id=list_id,
+        row=row,
+        tx=tx,
+        identity=identity,
+        invoke=invoke,
+    )
+
+
+@pytest.fixture
+def message_http(message_service, auth_settings, monkeypatch):
+    """Exercise HTTP validation without network access or live authentication."""
+    monkeypatch.setattr(message, "db", message_service.db)
+    application = create_app(auth_settings, Mock(), initialize_database=False)
+    application.dependency_overrides[current_identity] = lambda: (
+        message_service.identity
+    )
+    with TestClient(application, base_url="https://api.example.com") as http:
+        yield http
+
+
+@pytest.fixture
+def conversation(api, account_graph, monkeypatch):
+    """Use the disposable test database for message HTTP handlers too."""
+    http, db = api
+    monkeypatch.setattr(message, "db", db)
+    author, member, graph = account_graph
+    return http, db, author, member, graph

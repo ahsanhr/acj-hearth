@@ -4,7 +4,7 @@ from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 import pytest
 from playwright.sync_api import expect, sync_playwright
@@ -35,6 +35,21 @@ def api_state():
                 "completed": False,
             }
         ],
+        "messages": [
+            {
+                "id": "message-1",
+                "listID": "list-1",
+                "userID": "user-1",
+                "author": "Alex",
+                "message": "Hello everyone",
+                "createdAt": "2026-12-01T12:00:00+00:00",
+                "deleted": False,
+                "replyTo": None,
+            }
+        ],
+        "fail_message_write": False,
+        "fail_message_read": False,
+        "expire_messages": False,
         "requests": [],
         "restored": False,
         "refreshes": 0,
@@ -101,6 +116,65 @@ def mock_api(route, state):
             respond(todo_list, 201)
         else:
             respond([row for row in state["lists"] if row["boardID"] == board_id])
+    elif path.startswith("/lists/") and path.endswith("/messages/"):
+        list_id = path.split("/")[2]
+        if (
+            state["expire_messages"]
+            and request.headers["authorization"] != "Bearer renewed-token"
+        ):
+            fail("Authentication required.")
+        elif method == "POST":
+            if state["fail_message_write"]:
+                fail("Cannot save message.", 503)
+                return
+            message = {
+                "id": f"message-{len(state['messages']) + 1}",
+                "listID": list_id,
+                "userID": state["user"]["id"],
+                "author": state["user"]["name"],
+                "createdAt": "2026-12-02T12:00:00+00:00",
+                "deleted": False,
+                "replyTo": None,
+                **body,
+            }
+            state["messages"].append(message)
+            respond(message, 201)
+        elif state["fail_message_read"]:
+            fail("Cannot load messages.", 503)
+        else:
+            params = parse_qs(urlparse(request.url).query)
+            offset = 50 if params.get("cursor") == ["next+page/="] else 0
+            messages = sorted(
+                [row for row in state["messages"] if row["listID"] == list_id],
+                key=lambda row: (row["createdAt"], row["id"]),
+            )
+            respond(
+                {
+                    "items": messages[offset : offset + 50],
+                    "nextCursor": "next+page/="
+                    if len(messages) > offset + 50
+                    else None,
+                }
+            )
+    elif path.startswith("/messages/"):
+        if state["fail_message_write"]:
+            fail("Cannot save message.", 503)
+            return
+        message = next(
+            row for row in state["messages"] if row["id"] == path.split("/")[2]
+        )
+        if method == "DELETE":
+            message.update(
+                {
+                    "userID": None,
+                    "author": "DELETED-USER",
+                    "message": "message deleted",
+                    "deleted": True,
+                }
+            )
+        else:
+            message.update(body)
+        respond(message)
     elif path.startswith("/lists/") and path.endswith("/tasks/"):
         list_id = path.split("/")[2]
         if state["expire_tasks"] and request.headers["authorization"] != (
@@ -181,7 +255,7 @@ def test_login_loads_board_and_logout(frontend_page, api_state):
     expect(page.locator("#view-welcome")).to_be_visible()
     sign_in(page)
     expect(page.locator("#modal-view")).not_to_be_visible()
-    expect(page.locator("#board-heading")).to_have_text("Family")
+    expect(page.locator("#board-heading")).to_have_text("Family Hearth")
     expect(page.get_by_role("checkbox", name="Wash dishes")).not_to_be_checked()
     assert any(
         headers.get("authorization") == "Bearer login-token"
@@ -257,7 +331,7 @@ def test_create_board_and_list(frontend_page, api_state):
     sign_in(page, open_board=False)
     page.locator("#board-name").fill("Study group")
     page.get_by_role("button", name="Create board", exact=True).click()
-    expect(page.locator("#board-heading")).to_have_text("Study group")
+    expect(page.locator("#board-heading")).to_have_text("Study group Hearth")
     page.locator("#list-title").fill("Homework")
     page.get_by_role("button", name="Create my list").click()
     expect(page.locator("#lists")).to_contain_text("Homework")
@@ -379,14 +453,14 @@ def test_home_lists_boards_and_navigation_history(frontend_page, api_state):
     expect(page.locator("#board-cards .board-card")).to_have_count(2)
     expect(page.locator('[data-board-id="board-2"]')).to_contain_text("Shared with you")
     page.locator('[data-board-id="board-2"]').click()
-    expect(page.locator("#board-heading")).to_have_text("Friends")
+    expect(page.locator("#board-heading")).to_have_text("Friends Hearth")
     expect(page.locator("#home-page")).not_to_be_visible()
     page.get_by_role("link", name="Home", exact=True).click()
     expect(page.locator("#home-page")).to_be_visible()
     page.go_back()
-    expect(page.locator("#board-heading")).to_have_text("Friends")
+    expect(page.locator("#board-heading")).to_have_text("Friends Hearth")
     page.reload()
-    expect(page.locator("#board-heading")).to_have_text("Friends")
+    expect(page.locator("#board-heading")).to_have_text("Friends Hearth")
     expect(page.locator("#board-content")).to_be_visible()
 
 
@@ -461,3 +535,206 @@ def test_home_empty_state(frontend_page, api_state):
     page.get_by_role("button", name="Alex", exact=True).click()
     expect(page.locator("#account-boards li")).to_have_count(0)
     expect(page.locator("#account-boards-empty")).to_be_visible()
+
+
+def open_messages(page):
+    panel = page.locator('[data-messages-list-id="list-1"]')
+    panel.locator("summary").click()
+    expect(panel.locator('[data-message-id="message-1"]')).to_be_visible()
+    return panel
+
+
+def test_messages_create_reply_edit_delete_and_refresh(frontend_page, api_state):
+    page = frontend_page
+    sign_in(page)
+    assert not any("/messages" in path for _, path, _, _ in api_state["requests"])
+    panel = open_messages(page)
+    original = panel.locator('[data-message-id="message-1"]')
+    original.get_by_role("button", name="Reply", exact=True).click()
+    expect(panel.locator("form > .message-reply")).to_contain_text("Hello everyone")
+    panel.get_by_label("New message", exact=True).fill("  Thanks 🌍\n  ")
+    panel.get_by_role("button", name="Send message", exact=True).click()
+    reply = panel.locator('[data-message-id="message-2"]')
+    expect(reply.locator(".message-text")).to_have_text("  Thanks 🌍\n  ")
+    assert api_state["messages"][-1]["replyTo"] == "message-1"
+    assert api_state["messages"][-1]["message"] == "  Thanks 🌍\n  "
+    expect(panel.get_by_label("New message", exact=True)).to_have_value("")
+    reply.get_by_role("button", name="Edit message", exact=True).click()
+    reply.get_by_label("Edit message text", exact=True).fill("Changed reply")
+    reply.get_by_role("button", name="Save message", exact=True).click()
+    expect(reply.locator(".message-text")).to_have_text("Changed reply")
+    page.once("dialog", lambda dialog: dialog.dismiss())
+    original.get_by_role("button", name="Delete message", exact=True).click()
+    expect(original.locator(".message-text")).to_have_text("Hello everyone")
+    page.once("dialog", lambda dialog: dialog.accept())
+    original.get_by_role("button", name="Delete message", exact=True).click()
+    expect(original.locator(".message-text")).to_have_text("message deleted")
+    expect(original).to_contain_text("DELETED-USER")
+    expect(original.get_by_role("button", name="Edit message")).to_have_count(0)
+    expect(original.get_by_role("button", name="Delete message")).to_have_count(0)
+    expect(reply.locator(".message-reply")).to_have_text("Reply to deleted message")
+    panel.get_by_role("button", name="Refresh messages", exact=True).click()
+    expect(reply.locator(".message-text")).to_have_text("Changed reply")
+    expect(panel.locator(".message")).to_have_count(2)
+
+
+def test_message_validation_and_failed_writes_preserve_drafts(frontend_page, api_state):
+    page = frontend_page
+    sign_in(page)
+    panel = open_messages(page)
+    text = panel.get_by_label("New message", exact=True)
+    send = panel.get_by_role("button", name="Send message", exact=True)
+    for invalid in [" \t\n", "x" * 5001]:
+        text.fill(invalid)
+        send.click()
+        assert not text.evaluate("node => node.checkValidity()")
+    assert not any(
+        method == "POST" and "/messages/" in path
+        for method, path, _, _ in api_state["requests"]
+    )
+    api_state["fail_message_write"] = True
+    text.fill("Keep my draft")
+    send.click()
+    expect(panel.get_by_role("alert")).to_have_text("Cannot save message.")
+    expect(text).to_have_value("Keep my draft")
+    expect(send).to_be_enabled()
+    row = panel.locator('[data-message-id="message-1"]')
+    row.get_by_role("button", name="Edit message", exact=True).click()
+    row.get_by_label("Edit message text", exact=True).fill("Unsent edit")
+    row.get_by_role("button", name="Save message", exact=True).click()
+    expect(row.get_by_label("Edit message text", exact=True)).to_have_value(
+        "Unsent edit"
+    )
+    expect(row.locator(".message-text")).to_have_text("Hello everyone")
+    page.once("dialog", lambda dialog: dialog.accept())
+    row.get_by_role("button", name="Delete message", exact=True).click()
+    expect(panel.get_by_role("alert")).to_have_text("Cannot save message.")
+    expect(row.locator(".message-text")).to_have_text("Hello everyone")
+    api_state["fail_message_write"] = False
+    send.click()
+    expect(panel.locator('[data-message-id="message-2"]')).to_contain_text(
+        "Keep my draft"
+    )
+
+
+def test_message_pagination_preserves_order_and_deduplicates_local_posts(
+    frontend_page, api_state
+):
+    template = api_state["messages"][0]
+    api_state["messages"] = [
+        {
+            **template,
+            "id": "message-1" if index == 0 else f"old-{index:03}",
+            "message": f"History {index}",
+        }
+        for index in range(51)
+    ]
+    page = frontend_page
+    sign_in(page)
+    panel = open_messages(page)
+    expect(panel.locator(".message")).to_have_count(50)
+    panel.get_by_label("New message", exact=True).fill("Newest")
+    panel.get_by_role("button", name="Send message", exact=True).click()
+    expect(panel.locator(".message")).to_have_count(51)
+    api_state["fail_message_read"] = True
+    panel.get_by_role("button", name="Load more messages", exact=True).click()
+    expect(panel.get_by_role("alert")).to_have_text("Cannot load messages.")
+    expect(panel.locator(".message")).to_have_count(51)
+    api_state["fail_message_read"] = False
+    panel.get_by_role("button", name="Load more messages", exact=True).click()
+    expect(panel.locator(".message")).to_have_count(52)
+    expect(panel.locator(".message-text").last).to_have_text("Newest")
+    expect(panel.get_by_role("button", name="Load more messages")).not_to_be_visible()
+    assert (
+        len(
+            set(
+                panel.locator(".message").evaluate_all(
+                    "nodes => nodes.map(node => node.dataset.messageId)"
+                )
+            )
+        )
+        == 52
+    )
+
+
+def test_members_can_message_without_task_ownership_and_content_is_safe(
+    frontend_page, api_state
+):
+    api_state["boards"][0]["createdBy"] = "user-2"
+    api_state["lists"][0]["ownerID"] = "user-2"
+    api_state["messages"][0].update(
+        {
+            "userID": "user-2",
+            "author": "<img src=x onerror=alert(1)>",
+            "message": "<script>alert(1)</script>",
+        }
+    )
+    page = frontend_page
+    sign_in(page)
+    panel = open_messages(page)
+    expect(panel).to_contain_text("<script>alert(1)</script>")
+    expect(panel.locator("script, img")).to_have_count(0)
+    expect(panel.get_by_role("button", name="Edit message")).to_have_count(0)
+    expect(panel.get_by_role("button", name="Delete message")).to_have_count(0)
+    panel.get_by_role("button", name="Reply", exact=True).click()
+    panel.get_by_role("button", name="Cancel reply", exact=True).click()
+    panel.get_by_label("New message", exact=True).fill("Member message")
+    panel.get_by_role("button", name="Send message", exact=True).click()
+    own = panel.locator('[data-message-id="message-2"]')
+    expect(own.get_by_role("button", name="Edit message", exact=True)).to_be_visible()
+    assert api_state["messages"][-1]["replyTo"] is None
+
+
+def test_message_loading_failure_retry_and_token_renewal(frontend_page, api_state):
+    api_state["fail_message_read"] = True
+    page = frontend_page
+    sign_in(page)
+    panel = page.locator('[data-messages-list-id="list-1"]')
+    panel.locator("summary").click()
+    expect(panel.get_by_role("alert")).to_have_text("Cannot load messages.")
+    api_state["fail_message_read"] = False
+    api_state["expire_messages"] = True
+    before = api_state["refreshes"]
+    panel.get_by_role("button", name="Refresh messages", exact=True).click()
+    expect(panel.locator('[data-message-id="message-1"]')).to_be_visible()
+    expect(panel.get_by_role("alert")).not_to_be_visible()
+    assert api_state["refreshes"] == before + 1
+
+
+def test_empty_messages_accept_maximum_unicode_length(frontend_page, api_state):
+    api_state["messages"].clear()
+    page = frontend_page
+    sign_in(page)
+    panel = page.locator('[data-messages-list-id="list-1"]')
+    panel.locator("summary").click()
+    expect(panel.get_by_role("status")).to_contain_text("No messages yet")
+    text = panel.get_by_label("New message", exact=True)
+    text.fill("🌍" * 5000)
+    assert text.evaluate("node => node.checkValidity()")
+    panel.get_by_role("button", name="Send message", exact=True).click()
+    expect(panel.get_by_role("status")).to_have_text("Message sent.")
+    assert api_state["messages"][0]["message"] == "🌍" * 5000
+    expect(panel.get_by_role("button", name="Load more messages")).not_to_be_visible()
+
+
+def test_late_message_response_cannot_repopulate_a_departed_board(frontend_page):
+    page = frontend_page
+    sign_in(page)
+    pending = []
+    page.route(
+        "**/api/v1/lists/list-1/messages/?*", lambda route: pending.append(route)
+    )
+    panel = page.locator('[data-messages-list-id="list-1"]')
+    panel.locator("summary").click()
+    expect(panel.get_by_role("status")).to_have_text("Loading messages…")
+    page.get_by_role("link", name="Home", exact=True).click()
+    expect(page.locator("#home-page")).to_be_visible()
+    assert len(pending) == 1
+    with page.expect_response(lambda response: "/messages/" in response.url):
+        pending[0].fulfill(
+            status=200,
+            content_type="application/json",
+            body=json.dumps({"items": [], "nextCursor": None}),
+        )
+    expect(page.locator(".messages-panel")).to_have_count(0)
+    expect(page.locator("#app-error")).not_to_be_visible()

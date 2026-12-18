@@ -8,6 +8,7 @@
 - `accounts/`: account creation, updates, deletion, and permissions.
 - `auth/`: login, tokens, cookies, and sessions.
 - `boards/`, `todo_lists/`, `tasks/`: resource operations and access rules.
+- `messages/`: scenario-organized unit/mocked tests and real-database API flows.
 - `support/` and `conftest.py`: shared helpers and setup.
 
 ## Path groups
@@ -53,6 +54,9 @@ Both `accounts/` and `auth/` use these modules:
 | `test_data_integrity.py` | Stored-state and lifecycle guarantees |
 | `test_concurrency.py` | Competing operations |
 
+`messages/` follows the same module categories. Its deletion rollback scenario
+lives in `test_data_integrity.py`; shared retry behavior is not duplicated.
+
 `accounts/test_rollback.py` owns shared transaction failure/retry checks.
 See the [backend API guide](../README.md#api) for application behavior.
 
@@ -81,5 +85,37 @@ PYTHONPATH=backend .venv/bin/python -m pytest backend/tests/accounts -q
 # Inspect parameterized cases without executing them.
 PYTHONPATH=backend .venv/bin/python -m pytest backend/tests --collect-only -q
 ```
+
+## Message test layers
+
+- **Fast:** schema and serialization tests, mocked service IO/authorization, and
+  HTTP validation with identity overridden. These need no MongoDB. Mocks test
+  message logic, not authentication, membership correctness or transactions.
+- **`e2e`:** real authentication → in-process FastAPI/service → disposable MongoDB.
+  Covers message lifecycle, live permissions, pagination, rollback and competing
+  writes. This is backend end-to-end coverage, not a browser/deployed-system test.
+- Tests stay grouped by scenario, not by test layer. `e2e` is an additional marker
+  alongside `happy_path`, `unhappy_path` or `regression`.
+
+```sh
+# Fast message tests; no database needed.
+PYTHONPATH=backend .venv/bin/python -m pytest backend/tests/messages -m 'not e2e' -q
+
+# Real-database message tests (requires TEST_MONGODB_URI).
+PYTHONPATH=backend .venv/bin/python -m pytest backend/tests/messages -m e2e -q
+```
+
+The `e2e` marker currently applies to messages only. Existing auth/account/resource
+integration tests still use their original fixtures and markers; selecting
+`not e2e` across the entire suite does NOT make it database-free.
+
+The message tests enforce this contract: message text preserved verbatim,
+1–5,000 characters,
+no whitespace-only content; chronological cursor pagination with `_id` tie-breaker,
+default limit 50 and maximum 100; `{items, nextCursor}` responses; malformed or
+cross-list cursors return 400, invalid limits return 422. Authors alone may delete;
+deletion returns a public tombstone with status 200, and subsequent edit/delete
+attempts return `409 message_deleted`. Routes use `/lists/{list_id}/messages/`
+and `/messages/{message_id}` under `/api/v1`.
 
 [Frontend browser tests](../../frontend/tests/README.md) are separate.
