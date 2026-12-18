@@ -223,3 +223,26 @@ a:focus-visible { outline: 3px solid #174f9e; outline-offset: 3px; }
 #app-status {
     text-align: center;
 }
+
+.messages-panel { margin-top: 1rem; border-top: 1px solid #777; padding-top: 0.5rem; }
+.messages-panel summary { cursor: pointer; font-size: 1.6rem; }
+.messages-panel summary:focus-visible { outline: 3px solid #174f9e; outline-offset: 3px; }
+.messages-content { margin-top: 0.5rem; }
+.message-list {
+    padding: 0;
+    list-style: none;
+    max-height: 24rem;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+.message { border-top: 1px solid #777; padding: 0.75rem 0; }
+.message-meta { display: flex; flex-wrap: wrap; gap: 0.25rem 0.75rem; }
+.message-meta time, .message-editor small { font: 0.75rem system-ui, sans-serif; }
+.message-text { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0.5rem 0; }
+.message-reply { border-left: 3px solid #715332; padding-left: 0.5rem; font-size: 1.1rem; }
+.message-deleted .message-text { font-style: italic; }
+.message-actions { display: flex; flex-wrap: wrap; gap: 0.25rem; }
+.message-editor { display: grid; gap: 0.5rem; margin-top: 0.75rem; }
+.message-editor label { display: grid; gap: 0.25rem; }
+.message-editor textarea { width: 100%; resize: vertical; }
+.message-status:empty { display: none; }

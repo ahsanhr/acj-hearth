@@ -28,6 +28,7 @@ markers = [
     "happy_path: representative valid inputs and successful operations",
     "unhappy_path: representative validation, authentication, or authorization failures",
     "regression: lifecycle, integrity, rollback, and concurrency invariants",
+    "e2e: message API/service flows against a disposable real MongoDB replica set",
 ]
 
 [tool.ruff]

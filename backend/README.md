@@ -40,6 +40,10 @@ Paths start with `/api/v1`. Interactive documentation is available at `/docs`.
 | POST | `/users/me/disable` | Bearer JWT; disables account and closes all sessions |
 | DELETE | `/users/me` | Bearer JWT; JSON `current_password`; deletes account and related data |
 | PATCH | `/lists/{list_id}` | Bearer JWT; list/board owner; JSON `title` and/or `position: {x, y}` |
+| POST | `/lists/{list_id}/messages/` | Bearer JWT; board member; JSON `message`, optional `replyTo` |
+| GET | `/lists/{list_id}/messages/` | Bearer JWT; board member; optional `limit`, `cursor` |
+| PATCH | `/messages/{message_id}` | Bearer JWT; author and board member; JSON `message` |
+| DELETE | `/messages/{message_id}` | Bearer JWT; author and board member; returns tombstone |
 
 - Creation returns **201** with `id`, `name`, `email`, `email_verified`; GET/PATCH
   return the same public fields with **200**. Creation does not log in or verify
@@ -54,8 +58,26 @@ Paths start with `/api/v1`. Interactive documentation is available at `/docs`.
   and departing-authored messages anonymized. Other users' tasks/replies remain.
   Reusing a deleted email creates a new identity without inherited relationships.
 - Board/list/task APIs require bearer authentication and membership; list/task
-  management requires list or board ownership. Some board/list/message operations
+  management requires list or board ownership. Some board/list operations
   exist only as internal services. `/auth/register` and `/auth/password` are retired.
+
+### Messages
+
+Message text is preserved verbatim, must contain non-whitespace content, and is
+limited to 1–5,000 characters. Replies must target the same list; replies to deleted
+placeholders are allowed. Creation returns **201**; edits and deletion return **200**.
+Only authors may edit/delete, and they must still be board members. Deletion
+physically replaces content with an anonymous `message deleted` tombstone while
+preserving IDs, creation time and reply references. Editing or deleting a tombstone
+returns **409 `message_deleted`**.
+
+Listing returns `{ "items": [...], "nextCursor": "..." }`, ordered by creation
+time then ID, oldest first. The default `limit` is 50 (maximum 100). Pass `nextCursor`
+as `cursor` to continue; `null` means the last page. Invalid limits return **422**;
+malformed or cross-list cursors return **400 `invalid_cursor`**. Cursors remain valid
+after deleting the anchor message. Pagination is not a snapshot: new later messages
+may appear on subsequent pages. All message writes use the existing account/board
+transaction coordination.
 
 ### Saved note positions
 

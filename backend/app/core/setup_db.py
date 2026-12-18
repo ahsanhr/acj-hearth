@@ -47,7 +47,7 @@ async def setup_database(database=None):
     await database.todo_lists.create_index("boardID")
     await database.todo_lists.create_index("ownerID")
     await database.tasks.create_index("listID")
-    await database.messages.create_index([("listID", 1), ("createdAt", 1)])
+    await database.messages.create_index([("listID", 1), ("createdAt", 1), ("_id", 1)])
     await database.messages.create_index("userID")
 
         # Board invitation indexes

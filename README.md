@@ -116,7 +116,13 @@ The frontend restores sessions through the secure refresh cookie, keeps access
 tokens in memory, and renews expired tokens once before returning to login.
 Modern browsers use Web Locks to coordinate refresh-cookie rotation across tabs.
 Changes are not pushed live: use **Refresh** to fetch other members' updates.
-Board/list renaming, deletion, and messages are not exposed in this UI.
+Expand **Messages** on any list to read and send messages or replies. All board
+members can participate, even on lists they cannot edit. Authors can edit or
+delete their own messages; deletion leaves an anonymous placeholder so replies
+remain intact. Text is limited to 5,000 characters and cannot be whitespace-only.
+Use **Load more messages** to continue through the conversation chronologically and
+**Refresh messages** to reload the conversation. Failed writes preserve drafts.
+Board/list renaming and deletion are not exposed in this UI.
 Existing lists without saved positions are arranged automatically until moved.
 
 For details, see the [HTTPS setup guide](docs/local-https.md),

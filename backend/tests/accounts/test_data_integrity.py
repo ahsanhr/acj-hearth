@@ -402,13 +402,14 @@ def test_tombstones_are_anonymous_and_cannot_be_restored(api, account_graph):
     assert (
         call(http, db.messages.find_one, {"_id": graph["deleted_message"]}) == tombstone
     )
-    messages = call(
+    page = call(
         http,
         get_list_messages,
         str(graph["orphan_list"]),
         identity=identity,
         database=db,
     )
+    messages = page["items"]
     deleted = next(
         row for row in messages if row["id"] == str(graph["deleted_message"])
     )
