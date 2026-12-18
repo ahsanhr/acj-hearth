@@ -2,6 +2,8 @@
 
 Always touch accounts (sorted) before boards (sorted), then mutate descendants.
 A board counter creates a write conflict with account deletion by any member.
+
+resources are updated hierarchy
 """
 
 from bson import ObjectId
