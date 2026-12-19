@@ -41,6 +41,8 @@ def auth_settings():
         _env_file=None,
         AUTH_SIGNING_SECRET=SecretStr("a" * 48),
         AUTH_ALLOWED_ORIGINS=["https://app.example.com"],
+        # Concurrency tests isolate transaction behavior from password backpressure.
+        AUTH_PASSWORD_WORK_CAPACITY=8,
     )
 
 

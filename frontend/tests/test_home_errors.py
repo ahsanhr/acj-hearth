@@ -30,7 +30,7 @@ def test_home_invitation_failure_is_announced(frontend_page):
     fail_api_request(
         page,
         "POST",
-        "/boards/invitations/bad-token/accept",
+        "/boards/invitations/accept",
         "Invitation could not be accepted.",
         status=400,
     )

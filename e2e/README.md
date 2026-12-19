@@ -20,3 +20,7 @@ board/list creation, invitations and a second member, task creation/completion,
 read-only task permissions, shared messages, persistence after reload, and
 logout/session clearing.
 The backend needs a MongoDB replica set for transaction support.
+
+Invitation links carry the secret in `#invite=…`, so it is not sent in HTTP
+requests or referrer headers. The UI strips the fragment at startup and submits
+the token in the authenticated JSON body when the user accepts the invitation.

@@ -2,6 +2,16 @@ import { api, clearSession, login, logout, refreshSession, register } from './ap
 import { enableNoteMovement, fitCanvas, placeNote } from './notes.js';
 import { renderMessages } from './messages.js';
 
+const initialUrl = new URL(window.location.href);
+let pendingInvitation = initialUrl.hash.startsWith('#invite=')
+  ? new URLSearchParams(initialUrl.hash.slice(1)).get('invite')
+  : initialUrl.searchParams.get('invite');
+if (initialUrl.hash.startsWith('#invite=') || initialUrl.searchParams.has('invite')) {
+  initialUrl.hash = '';
+  initialUrl.searchParams.delete('invite');
+  window.history.replaceState(null, '', initialUrl);
+}
+
 const $ = (id) => document.getElementById(id);
 const modal = $('modal-view');
 let user = null;
@@ -416,8 +426,7 @@ $('btn-invite').addEventListener('click', (event) => {
     const invitation = await api(`/boards/${boardId}/invitations`, { method: 'POST' });
     if (activeBoard?._id !== boardId) return;
     const link = new URL(window.location.pathname, window.location.origin);
-    link.searchParams.set('invite', invitation.token);
-    link.hash = 'home';
+    link.hash = `invite=${encodeURIComponent(invitation.token)}`;
     $('invitation-link').value = link.href;
     $('invite-result').hidden = false;
   });
@@ -427,21 +436,23 @@ $('form-invitation').addEventListener('submit', (event) => {
   run(event.currentTarget, async () => {
     let token = $('invitation-token').value.trim();
     if (token.startsWith('https://') || token.startsWith('http://')) {
-      token = new URL(token).searchParams.get('invite');
+      const link = new URL(token);
+      token = link.hash.startsWith('#invite=')
+        ? new URLSearchParams(link.hash.slice(1)).get('invite')
+        : link.searchParams.get('invite');
     }
     if (!token) throw new Error('Enter a valid invitation token or link.');
-    const result = await api(`/boards/invitations/${encodeURIComponent(token)}/accept`, { method: 'POST' });
+    const result = await api('/boards/invitations/accept', {
+      method: 'POST', body: { token },
+    });
+    pendingInvitation = null;
     $('form-invitation').reset();
-    const url = new URL(window.location.href);
-    url.searchParams.delete('invite');
-    window.history.replaceState(null, '', url);
     await loadBoards(result.boardID);
   });
 });
 
 async function start() {
-  const invitation = new URL(window.location.href).searchParams.get('invite');
-  if (invitation) $('invitation-token').value = invitation;
+  if (pendingInvitation) $('invitation-token').value = pendingInvitation;
   // Do not flash the login dialog while restoring an existing session.
   $('app-status').textContent = 'Restoring session…';
   try {

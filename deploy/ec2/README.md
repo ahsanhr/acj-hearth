@@ -103,7 +103,7 @@ AWS setup for this account is provisioned:
 
 - OIDC provider: `https://token.actions.githubusercontent.com`.
 - Role: `arn:aws:iam::679289940338:role/HearthGitHubDeploy`.
-- Trust: only `repo:ahsanhr/acj-hearth:ref:refs/heads/main`, audience
+- Trust: only `repo:ahsanhr@191168147/acj-hearth@1371612510:ref:refs/heads/main`, audience
   `sts.amazonaws.com` (see `github-trust.json`).
 - Permissions: push only `hearth-api`/`hearth-web`; invoke only `Hearth-Deploy`
   on `i-035351993b4aa973a`; read command results (see `github-permissions.json`).

@@ -56,6 +56,13 @@ async def login(
     response: Response,
     service=Depends(get_auth_service),
 ):
+    settings = request.app.state.settings
+    request.app.state.abuse_limiter.login(
+        request.client.host if request.client else "unknown",
+        str(payload.email),
+        settings.AUTH_LOGIN_ACCOUNT_LIMIT,
+        settings.AUTH_LOGIN_IP_LIMIT,
+    )
     session, raw = await service.login(
         str(payload.email), payload.password.get_secret_value()
     )

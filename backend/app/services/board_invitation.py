@@ -32,7 +32,7 @@ async def create_board_invitation(board_id, *, identity, database=None):
         token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
         expires_at = utcnow() + INVITATION_LIFETIME
 
-        await database.board_invitations.insert_one(
+        result = await database.board_invitations.insert_one(
             {
                 "boardID": board_id,
                 "token_hash": token_hash,
@@ -45,12 +45,72 @@ async def create_board_invitation(board_id, *, identity, database=None):
         )
 
         return {
+            "id": str(result.inserted_id),
             "token": token,
             "boardID": str(board_id),
             "expiresAt": expires_at.isoformat(),
         }
 
     return await access.auth.transaction(create)
+
+
+async def list_board_invitations(board_id, *, identity, database=None):
+    database = db if database is None else database
+    access = ResourceAccess(database)
+    board_id = parse_id(board_id)
+
+    async def list_items():
+        actor = await access.actor(identity, write=False)
+        board = await access.board(board_id, actor, write=False)
+        if actor != board["createdBy"]:
+            raise AuthError(
+                403, "forbidden", "Only the board creator can manage invitations."
+            )
+        rows = (
+            await database.board_invitations.find(
+                {"boardID": board_id},
+                {"token_hash": 0},
+            )
+            .sort("createdAt", -1)
+            .to_list(length=1000)
+        )
+        return [
+            {
+                "id": str(row["_id"]),
+                "boardID": str(board_id),
+                "createdAt": row["createdAt"].isoformat(),
+                "expiresAt": row["expiresAt"].isoformat(),
+                "revoked": row["revoked"],
+            }
+            for row in rows
+        ]
+
+    return await list_items()
+
+
+async def revoke_board_invitation(board_id, invitation_id, *, identity, database=None):
+    database = db if database is None else database
+    access = ResourceAccess(database)
+    board_id = parse_id(board_id)
+    invitation_id = parse_id(invitation_id)
+
+    async def revoke(tx):
+        actor = await access.actor(identity, tx)
+        board = await access.board(board_id, actor, tx)
+        if actor != board["createdBy"]:
+            raise AuthError(
+                403, "forbidden", "Only the board creator can manage invitations."
+            )
+        result = await database.board_invitations.update_one(
+            {"_id": invitation_id, "boardID": board_id},
+            {"$set": {"revoked": True}},
+            session=tx,
+        )
+        if not result.matched_count:
+            raise AuthError(404, "invitation_not_found", "Invitation not found.")
+        return {"id": str(invitation_id), "revoked": True}
+
+    return await access.auth.transaction(revoke)
 
 
 async def accept_board_invitation(token, *, identity, database=None):

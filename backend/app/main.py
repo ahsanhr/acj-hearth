@@ -7,6 +7,7 @@ from fastapi.responses import JSONResponse
 from pymongo.errors import PyMongoError
 
 from app.api.v1.api import api_router
+from app.core.abuse import AttemptLimiter
 from app.core.config import settings as default_settings
 from app.core.database import db
 from app.core.setup_db import setup_database
@@ -35,7 +36,13 @@ def create_app(settings=None, database=None, *, initialize_database=True):
     app = FastAPI(title="HEARTH API", lifespan=lifespan)
     app.state.settings = config
     app.state.database = database
-    app.state.auth_service = AuthService(database)
+    app.state.abuse_limiter = AttemptLimiter(
+        capacity=config.AUTH_ABUSE_STORE_CAPACITY,
+        window=config.AUTH_ABUSE_WINDOW_SECONDS,
+    )
+    app.state.auth_service = AuthService(
+        database, password_work_capacity=config.AUTH_PASSWORD_WORK_CAPACITY
+    )
     app.state.account_service = AccountService(database, app.state.auth_service)
     app.add_middleware(
         CORSMiddleware,
@@ -55,6 +62,8 @@ def create_app(settings=None, database=None, *, initialize_database=True):
     @app.exception_handler(AuthError)
     async def auth_error(request: Request, exc: AuthError):
         headers = {"Cache-Control": "no-store"}
+        if exc.retry_after is not None:
+            headers["Retry-After"] = str(exc.retry_after)
         if exc.status == 401:
             headers["WWW-Authenticate"] = "Bearer"
         return JSONResponse(

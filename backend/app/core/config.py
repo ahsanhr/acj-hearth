@@ -16,8 +16,27 @@ class Settings(BaseSettings):
     AUTH_AUDIENCE: str = "hearth-api"
     AUTH_ALLOWED_ORIGINS: list[str] = []
     AUTH_COOKIE_SAMESITE: Literal["lax", "strict", "none"] = "lax"
+    AUTH_LOGIN_ACCOUNT_LIMIT: int = 20
+    AUTH_LOGIN_IP_LIMIT: int = 100
+    AUTH_REGISTER_IP_LIMIT: int = 10
+    AUTH_ABUSE_WINDOW_SECONDS: int = 60
+    AUTH_ABUSE_STORE_CAPACITY: int = 10000
+    AUTH_PASSWORD_WORK_CAPACITY: int = 2
 
     def validate_auth(self):
+        for name in (
+            "AUTH_LOGIN_ACCOUNT_LIMIT",
+            "AUTH_LOGIN_IP_LIMIT",
+            "AUTH_REGISTER_IP_LIMIT",
+            "AUTH_ABUSE_WINDOW_SECONDS",
+            "AUTH_ABUSE_STORE_CAPACITY",
+            "AUTH_PASSWORD_WORK_CAPACITY",
+        ):
+            if getattr(self, name) < 1:
+                raise ValueError(f"{name} must be positive")
+        self._validate_auth_secrets()
+
+    def _validate_auth_secrets(self):
         if (
             not self.AUTH_SIGNING_SECRET
             or len(self.AUTH_SIGNING_SECRET.get_secret_value().encode()) < 32

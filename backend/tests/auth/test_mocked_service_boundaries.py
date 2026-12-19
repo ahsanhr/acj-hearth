@@ -5,6 +5,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
 import pytest
+from app.core.abuse import PasswordWorkGate
 from app.services.auth import AuthError, AuthService
 from app.services.user import AccountService
 from bson import ObjectId
@@ -72,7 +73,7 @@ def test_account_create_maps_duplicate_email_to_conflict(monkeypatch):
         insert_one=AsyncMock(side_effect=DuplicateKeyError("duplicate")),
     )
     users.with_options.return_value = users
-    auth = SimpleNamespace()
+    auth = SimpleNamespace(password_work=PasswordWorkGate())
     service = AccountService(
         SimpleNamespace(users=users, sessions=AsyncMock()), auth=auth
     )

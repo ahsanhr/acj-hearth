@@ -22,6 +22,16 @@ preferred; unrelated sites require `AUTH_COOKIE_SAMESITE=none` and may still fac
 browser third-party-cookie restrictions. Compose is for local development, not
 production; production MongoDB needs authentication, access controls, and TLS.
 
+Login attempts are limited to 20/minute per normalized email and 100/minute per
+client IP; registration is limited to 10/minute per IP. The IP is taken only
+from the direct connection (`request.client.host`), so forwarded headers must be
+handled by a trusted proxy configuration before the app if needed. The process
+keeps a bounded 10,000-key, 60-second attempt store and fails closed with 429 if
+it fills. Password hashing and verification share a two-worker per-process CPU
+gate; requests that cannot acquire a slot receive 429. These limits are local
+to each process. Multi-worker or multi-instance deployments need a shared
+rate-limit store and coordinated password-work capacity.
+
 ## API
 
 Paths start with `/api/v1`. Interactive documentation is available at `/docs`.
@@ -115,3 +125,18 @@ for browser tests.
 
 Password recovery, email verification, account re-enablement, and rate limiting
 are not implemented; public login is not hardened against automated guessing.
+
+### Resource validation and invitations
+
+Board, list, and task titles are trimmed and limited to 1–128 Unicode code
+points. Task descriptions are limited to 5,000 characters, completion accepts
+JSON booleans only, and task updates must change at least one field. Board
+creation/membership update payloads accept at most 1,000 member IDs.
+
+Accept invitations with `POST /api/v1/boards/invitations/accept` and JSON
+`{"token":"..."}` (maximum 512 characters). The old token-in-path endpoint is
+retired; existing clients should reload the frontend. New share links carry the
+token in `#invite=...`; startup captures and clears the fragment, and also
+accepts/clears legacy query parameters. Board owners can list invitation metadata
+with `GET /boards/{board_id}/invitations` and revoke an invitation with
+`DELETE /boards/{board_id}/invitations/{invitation_id}` under `/api/v1`.
