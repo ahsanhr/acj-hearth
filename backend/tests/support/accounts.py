@@ -19,7 +19,15 @@ PUBLIC_FIELDS = {"id", "name", "email", "email_verified"}
 VALIDATION_ERROR = {
     "error": {"code": "validation_error", "message": "Invalid request fields."}
 }
-COLLECTIONS = ("users", "sessions", "boards", "todo_lists", "tasks", "messages")
+COLLECTIONS = (
+    "users",
+    "sessions",
+    "boards",
+    "board_invitations",
+    "todo_lists",
+    "tasks",
+    "messages",
+)
 
 
 def create_account(http, db, email="alice@example.com", password=PASSWORD):

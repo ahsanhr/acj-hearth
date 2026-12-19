@@ -111,13 +111,27 @@ def test_combined_patch_rolls_back_user_and_sessions_after_write_failure(
 
 
 @pytest.mark.parametrize(
-    "stage", ["boards", "todo_lists", "tasks", "messages", "sessions", "users"]
+    "stage",
+    [
+        "boards",
+        "board_invitations",
+        "todo_lists",
+        "tasks",
+        "messages",
+        "sessions",
+        "users",
+    ],
 )
 def test_each_deletion_cleanup_stage_rolls_back_all_collections(
     api, account_graph, monkeypatch, stage
 ):
     http, db = api
-    account, _, _ = account_graph
+    account, _, graph = account_graph
+    invitation = http.post(
+        f"/api/v1/boards/{graph['owned']}/invitations",
+        headers=account["headers"],
+    )
+    assert invitation.status_code == 201, invitation.text
     before = snapshot(http, db)
     injected = []
 
