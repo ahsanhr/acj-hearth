@@ -18,6 +18,10 @@ def get_account_service(request: Request):
     return request.app.state.account_service
 
 
+def get_database(request: Request):
+    return request.app.state.database
+
+
 def require_origin(request: Request):
     origin = request.headers.get("origin")
     if (

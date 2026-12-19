@@ -24,11 +24,14 @@ dev = [
 ]
 
 [tool.pytest.ini_options]
+addopts = "-m 'not integration and not fullstack and not e2e'"
 markers = [
     "happy_path: representative valid inputs and successful operations",
     "unhappy_path: representative validation, authentication, or authorization failures",
     "regression: lifecycle, integrity, rollback, and concurrency invariants",
+    "integration: tests using real MongoDB-backed API/service behavior",
     "e2e: message API/service flows against a disposable real MongoDB replica set",
+    "fullstack: browser flows against the running frontend and backend",
 ]
 
 [tool.ruff]

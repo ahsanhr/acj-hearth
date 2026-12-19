@@ -28,8 +28,8 @@ jobs:
         with:
           enable-cache: true
       - run: uv sync --frozen
-      - run: uv run --frozen ruff check backend deploy frontend/tests
-      - run: uv run --frozen ruff format --check backend deploy frontend/tests
+      - run: uv run --frozen ruff check backend deploy frontend/tests e2e
+      - run: uv run --frozen ruff format --check backend deploy frontend/tests e2e
 
   frontend-lint:
     name: Frontend lint
@@ -45,8 +45,27 @@ jobs:
       - run: npm ci
       - run: npm run lint
 
+  mocked-tests:
+    name: Backend mocked tests (no services)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      MONGODB_URI: mongodb://127.0.0.1:1/?serverSelectionTimeoutMS=100
+      TEST_MONGODB_URI: ''
+      PYTHONPATH: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - run: uv sync --frozen
+      - run: uv run --frozen pytest backend/tests -q
+
   backend-tests:
-    name: Backend tests (MongoDB replica set)
+    name: Backend integration tests (MongoDB replica set)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -67,7 +86,7 @@ jobs:
       - name: Prepare test report directory
         run: mkdir -p test-results
       - name: Run backend tests
-        run: uv run --frozen pytest backend/tests -q --junitxml=test-results/backend.xml
+        run: uv run --frozen pytest backend/tests -m integration -q --junitxml=test-results/backend.xml
       - name: Upload backend test report
         if: failure()
         uses: actions/upload-artifact@v4
@@ -125,3 +144,41 @@ jobs:
         run: docker compose -f deploy/ec2/compose.yaml config --no-env-resolution --quiet
       - name: Test deployment control flow
         run: python -m unittest discover -s deploy/ec2 -p 'test_*.py' -v
+
+  fullstack-tests:
+    name: Full-stack E2E (HTTPS and MongoDB)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      MONGODB_URI: mongodb://localhost:27017/?replicaSet=rs0
+      TEST_MONGODB_URI: mongodb://localhost:27017/?replicaSet=rs0
+      PYTHONPATH: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - run: uv sync --frozen
+      - run: uv run --frozen playwright install --with-deps chromium
+      - name: Start disposable MongoDB replica set
+        run: docker compose -f backend/compose.yaml up -d --wait
+      - run: mkdir -p test-results
+      - name: Exercise real browser, HTTPS API, cookies, and MongoDB
+        run: uv run --frozen pytest e2e -m fullstack -q --junitxml=test-results/fullstack.xml
+      - name: Upload E2E failure report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fullstack-test-report
+          path: test-results/
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Show MongoDB logs on failure
+        if: failure()
+        run: docker compose -f backend/compose.yaml logs mongo
+      - name: Stop MongoDB
+        if: always()
+        run: docker compose -f backend/compose.yaml down -v

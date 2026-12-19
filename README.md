@@ -101,14 +101,16 @@ Stop local MongoDB with `docker compose stop` from `backend/`.
 ## Continuous integration
 
 Pull requests and pushes to branches other than `main` run separate Python lint,
-frontend lint, backend test, Chromium browser test, and deployment validation
-jobs. Deployment validation checks shell syntax and Compose configuration and
+frontend lint, mocked backend tests, MongoDB integration tests, mocked-API
+Chromium tests, real full-stack HTTPS E2E tests, and deployment validation jobs. Deployment validation checks shell syntax and Compose configuration and
 runs mocked deployment control-flow tests without AWS access. The deployment
 workflow calls these checks before deploying to the existing AWS instance from
 `main`. Backend tests start the disposable MongoDB 8 replica set from
 `backend/compose.yaml`; CI points both MongoDB settings at that local service
-and never reads a developer `.env` file. Browser tests use their mocked API.
-See the [backend test guide](backend/tests/README.md) for local test setup.
+and never reads a developer `.env` file. The fast browser suite mocks API
+responses; the full-stack suite uses real HTTPS, authentication cookies, FastAPI,
+and an isolated MongoDB database. See the [backend test guide](backend/tests/README.md)
+and [full-stack test guide](e2e/README.md) for local test setup.
 
 ## Using the board
 
