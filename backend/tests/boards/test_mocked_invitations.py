@@ -3,6 +3,7 @@ from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
+from app.core import odm
 from app.services import board_invitation as invitations
 from app.services.auth import AuthError
 from bson import ObjectId
@@ -69,6 +70,11 @@ def test_owner_can_manage_invitation_metadata_without_exposing_token(
     database = SimpleNamespace(board_invitations=collection)
     access = Access(database, row["createdBy"], row["createdBy"])
     monkeypatch.setattr(invitations, "ResourceAccess", lambda _db: access)
+
+    async def find_many(_database, _name, _filter, **_kwargs):
+        return collection.rows
+
+    monkeypatch.setattr(odm, "find_many", find_many)
 
     if action == "list":
         result = asyncio.run(

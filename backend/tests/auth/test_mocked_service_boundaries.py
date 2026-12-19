@@ -18,19 +18,25 @@ def test_login_normalizes_email_and_rejects_invalid_password(monkeypatch):
         "auth_version": 2,
         "password_hash": "stored-hash",
     }
-    users = SimpleNamespace(find_one=AsyncMock(return_value=user))
+    users = SimpleNamespace()
     db = SimpleNamespace(users=users, sessions=AsyncMock())
     service = AuthService(db)
+    find_one = AsyncMock(return_value=user)
+    insert_one = AsyncMock()
+    monkeypatch.setattr("app.services.auth.odm.find_one", find_one)
+    monkeypatch.setattr("app.services.auth.odm.insert_one", insert_one)
     monkeypatch.setattr("app.services.auth.verify_password", lambda *_: False)
 
     with pytest.raises(AuthError) as error:
         asyncio.run(service.login(" Alice@Example.com ", "wrong"))
 
     assert error.value.code == "invalid_credentials"
-    users.find_one.assert_awaited_once_with(
-        {"email": "alice@example.com", "disabled": False}
+    find_one.assert_awaited_once_with(
+        db,
+        "users",
+        {"email": "alice@example.com", "disabled": False},
     )
-    db.sessions.insert_one.assert_not_awaited()
+    insert_one.assert_not_awaited()
 
 
 def test_login_creates_session_after_password_verification(monkeypatch):
@@ -39,18 +45,16 @@ def test_login_creates_session_after_password_verification(monkeypatch):
         "auth_version": 2,
         "password_hash": "stored-hash",
     }
-    users = SimpleNamespace(find_one=AsyncMock(return_value=user))
-    sessions = SimpleNamespace(
-        delete_many=AsyncMock(),
-        insert_one=AsyncMock(),
-        find=Mock(),
-    )
-    cursor = Mock()
-    cursor.sort.return_value = cursor
-    cursor.to_list = AsyncMock(return_value=[])
-    sessions.find.return_value = cursor
+    users = SimpleNamespace()
+    sessions = SimpleNamespace(delete_many=AsyncMock())
     db = SimpleNamespace(users=users, sessions=sessions)
     service = AuthService(db)
+    find_one = AsyncMock(return_value=user)
+    insert_one = AsyncMock()
+    find_many = AsyncMock(return_value=[])
+    monkeypatch.setattr("app.services.auth.odm.find_one", find_one)
+    monkeypatch.setattr("app.services.auth.odm.insert_one", insert_one)
+    monkeypatch.setattr("app.services.auth.odm.find_many", find_many)
     monkeypatch.setattr("app.services.auth.verify_password", lambda *_: True)
     service.touch_user = AsyncMock(return_value=user)
 
@@ -63,16 +67,42 @@ def test_login_creates_session_after_password_verification(monkeypatch):
     assert session["user_id"] == user["_id"]
     assert session["refresh_token_hash"]
     assert session["refresh_token_hash"] != raw_token
-    sessions.insert_one.assert_awaited_once()
+    assert raw_token not in str(session)
+    insert_one.assert_awaited_once_with(
+        db,
+        "sessions",
+        insert_one.await_args.args[2],
+        session=service.touch_user.await_args.args[1],
+    )
+    find_many.assert_awaited_once()
     service.touch_user.assert_awaited_once()
 
 
+def test_authenticate_loads_session_and_enabled_user_through_odm(monkeypatch):
+    user_id = ObjectId()
+    user = {"_id": user_id, "disabled": False, "email": "alice@example.com"}
+    session = {"session_id": "sid", "user_id": user_id}
+    db = SimpleNamespace(users=object(), sessions=object())
+    service = AuthService(db)
+    find_one = AsyncMock(side_effect=[session, user])
+    monkeypatch.setattr("app.services.auth.odm.find_one", find_one)
+
+    result = asyncio.run(service.authenticate({"sub": str(user_id), "sid": "sid"}))
+
+    assert result == (user, session)
+    assert find_one.await_args_list[0].args[:2] == (db, "sessions")
+    assert find_one.await_args_list[1].args[:2] == (db, "users")
+    assert find_one.await_args_list[1].args[2] == {
+        "_id": user_id,
+        "disabled": False,
+    }
+
+
 def test_account_create_maps_duplicate_email_to_conflict(monkeypatch):
-    users = SimpleNamespace(
-        with_options=Mock(),
-        insert_one=AsyncMock(side_effect=DuplicateKeyError("duplicate")),
-    )
+    users = SimpleNamespace(with_options=Mock())
     users.with_options.return_value = users
+    insert_one = AsyncMock(side_effect=DuplicateKeyError("duplicate"))
+    monkeypatch.setattr("app.services.user.odm.insert_one", insert_one)
     auth = SimpleNamespace(password_work=PasswordWorkGate())
     service = AccountService(
         SimpleNamespace(users=users, sessions=AsyncMock()), auth=auth
@@ -86,6 +116,6 @@ def test_account_create_maps_duplicate_email_to_conflict(monkeypatch):
 
     assert error.value.status == 409
     assert error.value.code == "email_exists"
-    inserted = users.insert_one.await_args.args[0]
+    inserted = insert_one.await_args.args[2]
     assert inserted["email"] == "alice@example.com"
     assert inserted["password_hash"] == "$argon2id$test-hash"

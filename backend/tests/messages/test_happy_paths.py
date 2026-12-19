@@ -3,6 +3,7 @@
 from unittest.mock import AsyncMock, MagicMock, Mock
 
 import pytest
+from app.core import odm
 from app.main import create_app
 from app.schemas.message import MessageCreate, MessageUpdate
 from bson import ObjectId
@@ -45,12 +46,14 @@ def test_create_uses_authorized_actor_and_transaction(message_service):
         service.list_id, service.actor, service.tx
     )
     service.access.auth.transaction.assert_awaited_once()
-    stored = service.db.messages.insert_one.await_args.args[0]
+    insert_call = odm.insert_one.await_args
+    assert insert_call.args[:2] == (service.db, "messages")
+    stored = insert_call.args[2]
     assert stored["userID"] == service.actor
     assert stored["listID"] == service.list_id
     assert stored["message"] == "Hello"
     assert stored["deleted"] is False
-    assert service.db.messages.insert_one.await_args.kwargs == {"session": service.tx}
+    assert insert_call.kwargs == {"session": service.tx}
     assert result["id"] == str(stored["_id"])
     assert result["author"] == "Alice"
 
@@ -152,11 +155,11 @@ def test_paginated_read_is_bounded_and_uses_read_only_access(message_service):
     service.access.auth.transaction.assert_not_awaited()
     # Accept either PyMongo's cursor limit or a bounded to_list, not an
     # unbounded fetch followed by slicing the entire conversation in Python.
-    bounded_cursor = (
-        cursor.limit.call_args is not None and cursor.limit.call_args.args == (3,)
-    )
-    bounded_list = cursor.to_list.await_args.kwargs.get("length") == 3
-    assert bounded_cursor or bounded_list
+    query = odm.find_many.await_args
+    assert query.args[:2] == (service.db, "messages")
+    assert query.kwargs["sort"] == [("createdAt", 1), ("_id", 1)]
+    assert query.kwargs["limit"] == 3
+    assert query.kwargs.get("session") is None
 
 
 @pytest.mark.happy_path

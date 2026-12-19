@@ -1,0 +1,115 @@
+"""Blueprint schemas used to build database-scoped Beanie Document families."""
+
+from datetime import date, datetime
+from typing import Any
+
+from beanie import Document, PydanticObjectId
+from pydantic import ConfigDict, Field, create_model, field_validator, model_validator
+
+from app.models.board import Board
+from app.models.message import Message
+from app.models.task import Task
+from app.models.todo_list import TodoList
+from app.models.user import UserModel
+
+
+class SessionRecord(Document):
+    session_id: str
+    user_id: PydanticObjectId
+    created_at: datetime
+    expires_at: datetime
+    refresh_expires_at: datetime
+    refresh_token_hash: str
+
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+
+class InvitationRecord(Document):
+    boardID: PydanticObjectId
+    token_hash: str
+    createdBy: PydanticObjectId
+    expiresAt: datetime
+    revoked: bool = False
+    createdAt: datetime
+
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+
+_DTO_BLUEPRINTS = {
+    "users": UserModel,
+    "boards": Board,
+    "todo_lists": TodoList,
+    "tasks": Task,
+    "messages": Message,
+    "sessions": SessionRecord,
+    "board_invitations": InvitationRecord,
+}
+_DOC_CONFIG = ConfigDict(
+    arbitrary_types_allowed=True,
+    populate_by_name=True,
+    extra="forbid",
+    hide_input_in_errors=True,
+    validate_assignment=True,
+)
+
+
+def _model_validators(blueprint: type) -> dict[str, Any]:
+    decorators = blueprint.__pydantic_decorators__
+    result = {}
+    for name, decorator in decorators.field_validators.items():
+        if name not in blueprint.__dict__:
+            continue
+        function = decorator.func
+        function = getattr(function, "__func__", function)
+        result[name] = field_validator(
+            *decorator.info.fields,
+            mode=decorator.info.mode,
+            check_fields=decorator.info.check_fields,
+        )(classmethod(function))
+    for name, decorator in decorators.model_validators.items():
+        if name not in blueprint.__dict__:
+            continue
+        result[name] = model_validator(mode=decorator.info.mode)(decorator.func)
+    return result
+
+
+def make_document_family(suffix: str) -> dict[str, type[Document]]:
+    """Create isolated Beanie models without document inheritance/discriminators.
+
+    Beanie binds collection/database state on Document classes. Each database
+    therefore receives distinct generated classes instead of sharing global
+    collection bindings across database instances.
+    """
+    family: dict[str, type[Document]] = {}
+    for collection, blueprint in _DTO_BLUEPRINTS.items():
+        fields = {
+            name: (field.annotation, field)
+            for name, field in blueprint.model_fields.items()
+        }
+        fields["id"] = (
+            PydanticObjectId | None,
+            Field(default=None, alias="_id"),
+        )
+        model = create_model(
+            f"{blueprint.__name__}Document_{suffix}",
+            __base__=Document,
+            __module__=__name__,
+            __config__=_DOC_CONFIG,
+            __validators__=_model_validators(blueprint),
+            **fields,
+        )
+        # Each model gets a collection name, but no is_root inheritance marker:
+        # otherwise Beanie writes `_class_id` and groups child models together.
+        model.Settings = type(
+            "Settings",
+            (),
+            {
+                "name": collection,
+                "bson_encoders": {
+                    datetime: lambda value: value,
+                    date: lambda value: value.isoformat(),
+                },
+            },
+        )
+        family[collection] = model
+    return family

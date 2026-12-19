@@ -10,6 +10,7 @@ from pymongo.errors import (
 )
 from pymongo.write_concern import WriteConcern
 
+from app.core import odm
 from app.core.security import hash_password
 from app.models.message import tombstone_document
 from app.models.user import UserModel
@@ -35,7 +36,7 @@ class AccountService:
             auth_serial=0,
         ).model_dump(by_alias=True)
         try:
-            await self.users.insert_one(user)
+            await odm.insert_one(self.db, "users", user)
         except DuplicateKeyError as exc:
             raise AuthError(
                 409, "email_exists", "An account with this email already exists."

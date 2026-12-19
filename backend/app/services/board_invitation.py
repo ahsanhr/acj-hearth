@@ -4,6 +4,7 @@ import hashlib
 import secrets
 from datetime import timedelta
 
+from app.core import odm
 from app.core.database import db
 from app.core.security import utcnow
 from app.services.auth import AuthError
@@ -32,7 +33,9 @@ async def create_board_invitation(board_id, *, identity, database=None):
         token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
         expires_at = utcnow() + INVITATION_LIFETIME
 
-        result = await database.board_invitations.insert_one(
+        result = await odm.insert_one(
+            database,
+            "board_invitations",
             {
                 "boardID": board_id,
                 "token_hash": token_hash,
@@ -66,13 +69,12 @@ async def list_board_invitations(board_id, *, identity, database=None):
             raise AuthError(
                 403, "forbidden", "Only the board creator can manage invitations."
             )
-        rows = (
-            await database.board_invitations.find(
-                {"boardID": board_id},
-                {"token_hash": 0},
-            )
-            .sort("createdAt", -1)
-            .to_list(length=1000)
+        rows = await odm.find_many(
+            database,
+            "board_invitations",
+            {"boardID": board_id},
+            sort=[("createdAt", -1)],
+            limit=1000,
         )
         return [
             {
@@ -125,7 +127,9 @@ async def accept_board_invitation(token, *, identity, database=None):
     async def accept(tx):
         actor = await access.actor(identity, tx)
 
-        invitation = await database.board_invitations.find_one(
+        invitation = await odm.find_one(
+            database,
+            "board_invitations",
             {
                 "token_hash": token_hash,
                 "revoked": False,

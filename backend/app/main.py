@@ -8,6 +8,7 @@ from pymongo.errors import PyMongoError
 
 from app.api.v1.api import api_router
 from app.api.v1.endpoints.health import router as health_router
+from app.core import odm
 from app.core.abuse import AttemptLimiter
 from app.core.config import settings as default_settings
 from app.core.database import db
@@ -25,6 +26,7 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(app):
+        odm_initialized = False
         try:
             config.validate_auth()
             if initialize_database:
@@ -34,8 +36,12 @@ def create_app(
                 if run_migrations:
                     await setup_database(database)
                 await verify_database_schema(database)
+                await odm.initialize_odm(database)
+                odm_initialized = True
             yield
         finally:
+            if odm_initialized:
+                odm.release_odm(database)
             if initialize_database:
                 await database.client.close()
 

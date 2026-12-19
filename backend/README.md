@@ -4,7 +4,7 @@
 
 See [Running locally](../README.md#running-locally) for dependencies, environment
 configuration, MongoDB, and HTTPS hosting with Caddy or nginx. The root uv project
-requires Python 3.13+; MongoDB must be a **replica set** for transactions.
+requires Python 3.13; MongoDB must be a **replica set** for transactions.
 
 After setup, from the repository root:
 
@@ -39,6 +39,21 @@ two-minute renewable lease; a failed migration leaves its version unrecorded so
 the idempotent migration can be retried. The lock is released on normal errors;
 after abrupt process death, its lease expires and another migration run can take
 over.
+
+Beanie 2.2.0 provides validated document inserts and ordinary reads for accounts,
+sessions, boards, invitations, lists, tasks, and messages. Its supported Python
+range currently limits this project to Python 3.13. Each database receives its
+own Document classes during application startup; shutdown releases that binding.
+Beanie does not create indexes at startup: the explicit migrations own schema
+changes. BSON ObjectIds and datetime values retain their storage types; task due
+dates retain their ISO date strings.
+
+Services use the narrow helpers in `app.core.odm`, which accept the existing
+transaction session and require a positive limit for collection reads. Atomic
+authorization guards, compare-and-swap updates, bulk cleanup, projections, and
+aggregation continue to use PyMongo directly with the same transaction. Mocked
+tests replace these IO boundaries; real MongoDB integration and full-stack HTTPS
+tests verify the actual ODM behavior, transaction rollback, and database isolation.
 
 Login attempts are limited to 20/minute per normalized email and 100/minute per
 client IP; registration is limited to 10/minute per IP. The IP is taken only

@@ -1,6 +1,7 @@
 from bson import ObjectId
 from pymongo.errors import PyMongoError
 
+from app.core import odm
 from app.core.database import db
 from app.core.security import utcnow
 from app.schemas.board import BoardCreate, BoardUpdate
@@ -21,14 +22,14 @@ async def get_all_boards(*, identity, database=None):
     database = db if database is None else database
     access = ResourceAccess(database)
     actor = await access.actor(identity, write=False)
-    return [
-        public_document(board)
-        async for board in database.boards.find(
-            {"$or": [{"members": actor}, {"createdBy": actor}]},
-        )
-        .sort("_id", 1)
-        .limit(BOARD_PAGE_LIMIT)
-    ]
+    rows = await odm.find_many(
+        database,
+        "boards",
+        {"$or": [{"members": actor}, {"createdBy": actor}]},
+        sort=[("_id", 1)],
+        limit=BOARD_PAGE_LIMIT,
+    )
+    return [public_document(board) for board in rows]
 
 
 async def get_board_page(
@@ -42,8 +43,9 @@ async def get_board_page(
     query = {"$or": [{"members": actor}, {"createdBy": actor}]}
     if cursor is not None:
         query["_id"] = {"$gt": parse_id(cursor)}
-    cursor_query = database.boards.find(query).sort("_id", 1).limit(limit + 1)
-    rows = await cursor_query.to_list(length=limit + 1)
+    rows = await odm.find_many(
+        database, "boards", query, sort=[("_id", 1)], limit=limit + 1
+    )
     has_more = len(rows) > limit
     rows = rows[:limit]
     return {
@@ -96,8 +98,13 @@ async def get_board_snapshot(
         rows = await cursor.to_list(length=list_limit + 1)
         task_errors = []
     except PyMongoError:
-        cursor = database.todo_lists.find(query).sort("_id", 1).limit(list_limit + 1)
-        rows = await cursor.to_list(length=list_limit + 1)
+        rows = await odm.find_many(
+            database,
+            "todo_lists",
+            query,
+            sort=[("_id", 1)],
+            limit=list_limit + 1,
+        )
         task_errors = [str(row["_id"]) for row in rows[:list_limit]]
     has_more_lists = len(rows) > list_limit
     rows = rows[:list_limit]
@@ -135,7 +142,7 @@ async def create_board(board: BoardCreate, *, identity, database=None):
         actor = await access.actor(identity, tx, referenced_users=members)
         if actor != data["createdBy"]:
             raise AuthError(403, "forbidden", "A board must be owned by its creator.")
-        await database.boards.insert_one(dict(data), session=tx)
+        await odm.insert_one(database, "boards", data, session=tx)
         return public_document(data)
 
     return await access.auth.transaction(create)

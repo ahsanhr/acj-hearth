@@ -1,5 +1,6 @@
 from bson import ObjectId
 
+from app.core import odm
 from app.core.database import db
 from app.schemas.task import TaskCreate, TaskUpdate
 from app.services.auth import AuthError
@@ -29,7 +30,7 @@ async def create_task(list_id: str, task: TaskCreate, *, identity, database=None
         actor = await access.actor(identity, tx)
         todo_list, board = await access.todo_list(list_id, actor, tx)
         require_list_manager(board, todo_list, actor)
-        await database.tasks.insert_one(dict(data), session=tx)
+        await odm.insert_one(database, "tasks", data, session=tx)
         return public_document(data)
 
     return await access.auth.transaction(create)
@@ -48,11 +49,8 @@ async def get_list_task_page(
     query = {"listID": list_id}
     if cursor is not None:
         query["_id"] = {"$gt": parse_id(cursor)}
-    rows = (
-        await database.tasks.find(query)
-        .sort("_id", 1)
-        .limit(limit + 1)
-        .to_list(length=limit + 1)
+    rows = await odm.find_many(
+        database, "tasks", query, sort=[("_id", 1)], limit=limit + 1
     )
     has_more = len(rows) > limit
     rows = rows[:limit]
@@ -77,7 +75,7 @@ async def mutate_task(task_id, *, identity, database, fields=None, delete=False)
 
     async def mutate(tx):
         actor = await access.actor(identity, tx)
-        task = await database.tasks.find_one({"_id": task_id}, session=tx)
+        task = await odm.find_one(database, "tasks", {"_id": task_id}, session=tx)
         if task is None:
             raise AuthError(404, "task_not_found", "Task not found.")
         todo_list, board = await access.todo_list(task["listID"], actor, tx)
