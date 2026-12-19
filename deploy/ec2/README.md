@@ -33,8 +33,10 @@ Required settings:
 - `AUTH_ALLOWED_ORIGINS=["https://thehearthsocial.com"]`
 - `AUTH_COOKIE_SAMESITE=lax`
 
-The backend checks the replica set and initializes/validates database indexes at
-startup. Use an account/database approved for this application. Do not regenerate
+The backend checks the replica set and verifies a schema version marker at
+startup. The deployment script runs the explicit migration CLI from the new
+image before switching containers; completed versions skip their validation and
+DDL on later deployments. Use an account/database approved for this application. Do not regenerate
 the signing secret on each deployment.
 
 ## Initial manual build (before CI activation)
@@ -122,7 +124,8 @@ any trusted code merged there can publish application images.
 On the server, `deploy.sh` is root-owned at
 `/opt/hearth/app/deploy/ec2/deploy.sh`. It takes only a validated image tag,
 locks `/opt/hearth/deploy.lock`, pulls both images before changing containers,
-and checks container readiness plus frontend/API responses. On failure it
+runs backward-compatible versioned migrations before changing containers,
+and checks database readiness plus frontend/API responses. On failure it
 restores the previous image pair and returns a failing deployment result.
 Deployments are serialized, and superseded commits are skipped. Expect a brief
 Hearth restart during updates; the knowledge-graph services are not restarted.
@@ -138,9 +141,9 @@ compatible with the previous application version.
 
 CI updates application images, not its own privileged host script or Compose
 configuration. An administrator must review and install changes to `deploy.sh`,
-`compose.yaml`, IAM policies, or the SSM document separately. The initial host
-installation is complete, but the GitHub-to-production flow is not verified
-until its first successful run on `main`.
+`compose.yaml`, IAM policies, or the SSM document separately. The GitHub-to-production flow has passed on `main` through image publishing,
+SSM rollout, and instance-local health checks. Public HTTPS requires restoring
+the missing Hearth routes in the separate shared proxy; that approval is pending.
 
 ## Operations and rollback
 
@@ -162,3 +165,7 @@ this shared host.
 The existing EC2 instance, disk, public IPv4, and network traffic remain billable.
 Credit eligibility and expiry must be checked separately. There is no additional
 Lightsail instance.
+
+The readiness checks accept a 404 only for legacy rollback images that predate
+`/api/v1/health/ready`; a 503 from a current image fails the rollout. Legacy images
+without the migration module preserve the existing schema during rollback.

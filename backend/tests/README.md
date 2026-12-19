@@ -69,6 +69,9 @@ See the [backend API guide](../README.md#api) for application behavior.
 - The default suite excludes integration and fullstack tests and does not need a
   MongoDB URI. Tests using `api`, `account`, `account_graph`, or `conversation`
   fixtures are marked as integration automatically.
+- API integration fixtures explicitly run the migration command against their
+  disposable database before creating app clients. Normal app startup only reads
+  the latest migration marker.
 - Without a test URI, integration tests skip locally. CI sets the URI explicitly
   so the integration job exercises real database behavior.
 - CI supplies a local MongoDB 8 replica-set URI explicitly and starts the service

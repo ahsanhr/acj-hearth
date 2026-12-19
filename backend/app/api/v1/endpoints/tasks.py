@@ -1,8 +1,14 @@
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Query, status
 
 from app.api.deps import current_identity, get_database
 from app.schemas.task import TaskCreate, TaskUpdate
-from app.services.task import create_task, delete_task, get_list_tasks, update_task
+from app.services.task import (
+    create_task,
+    delete_task,
+    get_list_task_page,
+    get_list_tasks,
+    update_task,
+)
 
 router = APIRouter()
 
@@ -19,9 +25,24 @@ async def add_task(
 
 @router.get("/")
 async def get_tasks(
-    list_id: str, identity=Depends(current_identity), database=Depends(get_database)
+    list_id: str,
+    identity=Depends(current_identity),
+    database=Depends(get_database),
 ):
     return await get_list_tasks(list_id, identity=identity, database=database)
+
+
+@router.get("/page")
+async def get_tasks_page(
+    list_id: str,
+    limit: int = Query(default=50, ge=1, le=50),
+    cursor: str | None = None,
+    identity=Depends(current_identity),
+    database=Depends(get_database),
+):
+    return await get_list_task_page(
+        list_id, identity=identity, database=database, limit=limit, cursor=cursor
+    )
 
 
 async def edit_task(

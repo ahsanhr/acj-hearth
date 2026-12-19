@@ -3,7 +3,13 @@ from fastapi import APIRouter, Depends, status
 from app.api.deps import current_identity, get_database
 from app.schemas.board import BoardCreate
 from app.schemas.invitation import InvitationAccept
-from app.services.board import create_board, get_all_boards
+from app.services.board import (
+    create_board,
+    get_all_boards,
+    get_board,
+    get_board_page,
+    get_board_snapshot,
+)
 from app.services.board_invitation import (
     accept_board_invitation,
     create_board_invitation,
@@ -12,6 +18,44 @@ from app.services.board_invitation import (
 )
 
 router = APIRouter()
+
+
+@router.get("/page")
+async def board_page(
+    cursor: str | None = None,
+    limit: int = 100,
+    identity=Depends(current_identity),
+    database=Depends(get_database),
+):
+    return await get_board_page(
+        identity=identity, database=database, cursor=cursor, limit=limit
+    )
+
+
+@router.get("/{board_id}/snapshot")
+async def board_snapshot(
+    board_id: str,
+    lists_cursor: str | None = None,
+    list_limit: int = 100,
+    identity=Depends(current_identity),
+    database=Depends(get_database),
+):
+    return await get_board_snapshot(
+        board_id,
+        identity=identity,
+        database=database,
+        lists_cursor=lists_cursor,
+        list_limit=list_limit,
+    )
+
+
+@router.get("/{board_id}")
+async def board_metadata(
+    board_id: str,
+    identity=Depends(current_identity),
+    database=Depends(get_database),
+):
+    return await get_board(board_id, identity=identity, database=database)
 
 
 @router.get("/")

@@ -41,6 +41,7 @@ with open(os.environ['FAKE_LOG'], 'a') as f: f.write(json.dumps(args)+'\\n')
 if 'login' in args: sys.stdin.read()
 mode = os.environ['FAKE_MODE']
 if 'pull' in args and mode == 'pull-fail': sys.exit(1)
+if 'run' in args and mode == 'migration-fail': sys.exit(1)
 if 'up' in args:
     previous = any(a.endswith('.previous') for a in args)
     if mode == 'rollback-fail' or (mode == 'deploy-fail' and not previous): sys.exit(1)
@@ -50,6 +51,10 @@ if 'up' in args:
             "curl",
             """
 import os, sys
+is_ready = any('/health/ready' in arg for arg in sys.argv)
+if is_ready:
+    print('503' if os.environ['FAKE_MODE'] == 'bad-ready' else '200', end='')
+    sys.exit(0)
 if '--write-out' in sys.argv:
     print('500' if os.environ['FAKE_MODE'] == 'bad-api' else '401', end='')
 """,
@@ -109,11 +114,30 @@ if '--write-out' in sys.argv:
         self.assertFalse(any("up" in c for c in self.commands))
         self.assertEqual(self.state.read_text(), OLD)
 
+    def test_failed_migration_does_not_change_containers_or_state(self):
+        result = self.run_deploy("migration-fail")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertTrue(
+            any(
+                "app.core.migrations" in argument
+                for command in self.commands
+                for argument in command
+            )
+        )
+        self.assertFalse(any("up" in command for command in self.commands))
+        self.assertEqual(self.state.read_text(), OLD)
+
     def test_failed_rollout_restores_previous_images(self):
         result = self.run_deploy("deploy-fail")
         self.assertEqual(result.returncode, 1)
         self.assertIn("Previous Hearth deployment restored", result.stderr)
         self.assertEqual(sum("up" in c for c in self.commands), 2)
+        self.assertEqual(self.state.read_text(), OLD)
+
+    def test_failed_readiness_check_triggers_rollback(self):
+        result = self.run_deploy("bad-ready")
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(sum("up" in command for command in self.commands), 2)
         self.assertEqual(self.state.read_text(), OLD)
 
     def test_failed_api_smoke_check_triggers_rollback(self):

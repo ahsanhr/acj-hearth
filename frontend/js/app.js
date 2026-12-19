@@ -19,6 +19,8 @@ let boards = [];
 let activeBoard = null;
 let loadVersion = 0;
 let boardsLoadVersion = 0;
+let listsCursor = null;
+let boardsCursor = null;
 const noteObserver = new ResizeObserver(() => fitCanvas($('lists')));
 
 function showError(error) {
@@ -49,6 +51,8 @@ function showLogin(message) {
   $('workspace').hidden = true;
   noteObserver.disconnect();
   $('lists').replaceChildren();
+  listsCursor = null;
+  $('btn-load-lists').hidden = true;
   $('board-cards').replaceChildren();
   $('board-heading').textContent = 'Hearth';
   $('app-status').textContent = '';
@@ -164,7 +168,7 @@ function renderTask(task, editable) {
   return row;
 }
 
-function renderList(list, tasks, board) {
+function renderList(list, tasks, board, taskCursor = null, taskFailed = false) {
   const note = element('section', undefined, 'sticky-note list-note');
   note.dataset.listId = list._id;
   const editable = [list.ownerID, board.createdBy].includes(user.id);
@@ -180,6 +184,36 @@ function renderList(list, tasks, board) {
   const taskList = element('ul', undefined, 'task-list');
   tasks.forEach((task) => taskList.append(renderTask(task, editable)));
   note.append(taskList);
+  const taskStatus = element('p', undefined, 'task-load-status');
+  note.append(taskStatus);
+  const pageButton = button(taskFailed ? 'Retry loading tasks' : 'Load more tasks', async () => {
+    pageButton.disabled = true;
+    taskStatus.textContent = taskFailed ? 'Retrying tasks…' : 'Loading more tasks…';
+    try {
+      const query = taskFailed ? '' : `?cursor=${encodeURIComponent(pageButton.dataset.cursor)}`;
+      const page = await api(`/lists/${list._id}/tasks/page${query}`);
+      if (!note.isConnected) return;
+      const known = new Set([...taskList.children].map((item) => item.dataset.taskId));
+      page.items.filter((task) => !known.has(task._id)).forEach((task) => taskList.append(renderTask(task, editable)));
+      pageButton.dataset.cursor = page.nextCursor || '';
+      pageButton.hidden = !page.nextCursor;
+      taskStatus.textContent = '';
+    } catch {
+      if (note.isConnected) {
+        taskStatus.textContent = 'Tasks could not be loaded.';
+        pageButton.textContent = 'Retry loading tasks';
+        pageButton.disabled = false;
+      }
+      return;
+    }
+    pageButton.textContent = 'Load more tasks';
+    pageButton.disabled = false;
+  });
+  pageButton.className = 'pill-btn task-page-button';
+  pageButton.dataset.cursor = taskCursor || '';
+  pageButton.hidden = !taskFailed && !taskCursor;
+  if (taskFailed) taskStatus.textContent = 'Tasks could not be loaded.';
+  note.append(pageButton);
   if (editable) {
     const form = element('form', undefined, 'task-editor');
     const title = field(form, 'New task', 'title');
@@ -232,10 +266,13 @@ async function selectBoard(boardId) {
   const board = activeBoard;
   $('app-status').textContent = 'Loading lists…';
   try {
-    const lists = await api(`/boards/${board._id}/lists/`);
-    const tasks = await Promise.all(lists.map((list) => api(`/lists/${list._id}/tasks/`)));
+    const snapshot = await api(`/boards/${board._id}/snapshot`);
+    const { lists, tasks, taskCursors, taskErrors } = snapshot;
     if (version !== loadVersion) return;
-    $('lists').replaceChildren(...lists.map((list, index) => renderList(list, tasks[index], board)));
+    const failed = new Set(taskErrors);
+    $('lists').replaceChildren(...lists.map((list) => renderList(
+      list, tasks[list._id] || [], board, taskCursors[list._id], failed.has(list._id),
+    )));
     const columnBottoms = [24, 24, 24];
     [...$('lists').children].forEach((note, index) => {
       noteObserver.observe(note);
@@ -254,7 +291,9 @@ async function selectBoard(boardId) {
       });
     });
     fitCanvas($('lists'));
-    $('form-list').hidden = lists.some((list) => list.ownerID === user.id);
+    listsCursor = snapshot.listsCursor;
+    $('btn-load-lists').hidden = !listsCursor;
+    $('form-list').hidden = snapshot.ownsList;
     $('btn-invite').hidden = board.createdBy !== user.id;
     $('app-status').textContent = lists.length ? '' : 'No lists yet. Create yours below.';
   } finally {
@@ -264,6 +303,40 @@ async function selectBoard(boardId) {
   }
 }
 
+$('btn-load-lists').addEventListener('click', (event) => run(event.currentTarget, async () => {
+  if (!activeBoard || !listsCursor) return;
+  const board = activeBoard;
+  const version = loadVersion;
+  const snapshot = await api(`/boards/${board._id}/snapshot?lists_cursor=${encodeURIComponent(listsCursor)}`);
+  if (version !== loadVersion || activeBoard?._id !== board._id) return;
+  const { lists, tasks, taskCursors, taskErrors } = snapshot;
+  const failed = new Set(taskErrors);
+  const offset = $('lists').children.length;
+  const notes = lists.map((list) => renderList(
+    list, tasks[list._id] || [], board, taskCursors[list._id], failed.has(list._id),
+  ));
+  $('lists').append(...notes);
+  const bottoms = [24, 24, 24];
+  [...$('lists').children].forEach((note, index) => {
+    noteObserver.observe(note);
+    const column = index % 3;
+    const list = index < offset ? null : lists[index - offset];
+    const position = list?.position || { x: 24 + column * 360, y: bottoms[column] };
+    placeNote(note, position);
+    bottoms[column] = Math.max(bottoms[column], position.y + note.offsetHeight + 32);
+    const handle = note.querySelector('.note-handle');
+    if (handle && list) enableNoteMovement(note, handle, position, {
+      save: (next) => api(`/lists/${list._id}`, { method: 'PATCH', body: { position: next } }),
+      onError: (error) => { if (note.isConnected) showError(error); },
+      onStatus: (message) => { if (note.isConnected) $('app-status').textContent = message; },
+    });
+  });
+  listsCursor = snapshot.listsCursor;
+  $('btn-load-lists').hidden = !listsCursor;
+  $('form-list').hidden = snapshot.ownsList;
+  fitCanvas($('lists'));
+}));
+
 function routeBoardId() {
   const hash = window.location.hash.slice(1);
   return hash.startsWith('board=') ? new URLSearchParams(hash).get('board') : null;
@@ -272,6 +345,24 @@ function routeBoardId() {
 async function showRoute() {
   if (!user) return;
   const id = routeBoardId();
+  if (id && !boards.some((board) => board._id === id)) {
+    const currentUser = user;
+    const hash = window.location.hash;
+    const version = ++loadVersion;
+    boardsLoadVersion += 1;
+    let requested = null;
+    try {
+      requested = await api(`/boards/${encodeURIComponent(id)}`);
+    } catch (error) {
+      if (![400, 403, 404].includes(error.status)) throw error;
+    }
+    if (user !== currentUser || version !== loadVersion || hash !== window.location.hash) return;
+    if (requested?._id === id) {
+      boards.push(requested);
+      renderHome();
+      renderBoardSelect();
+    }
+  }
   await selectBoard(id);
   if (id && !activeBoard) {
     window.history.replaceState(null, '', '#home');
@@ -296,6 +387,7 @@ function renderHome() {
     card.append(element('span', 'Open board →'));
     return card;
   }));
+  $('btn-load-boards').hidden = !boardsCursor;
 }
 
 function renderAccountBoards() {
@@ -306,11 +398,18 @@ function renderAccountBoards() {
 async function loadBoards(preferredId = routeBoardId()) {
   const currentUser = user;
   const version = ++boardsLoadVersion;
-  const loaded = await api('/boards/');
+  const page = await api('/boards/page');
   if (user !== currentUser || !user || version !== boardsLoadVersion) return;
-  boards = loaded;
+  boards = page.items;
+  boardsCursor = page.nextCursor;
   if (modal.open && !$('view-account').hidden) renderAccountBoards();
   renderHome();
+  renderBoardSelect();
+  $('board-select').disabled = boards.length === 0;
+  await navigate(preferredId);
+}
+
+function renderBoardSelect() {
   const homeOption = element('option', 'Choose a board…');
   homeOption.value = '';
   $('board-select').replaceChildren(homeOption, ...boards.map((board) => {
@@ -318,9 +417,20 @@ async function loadBoards(preferredId = routeBoardId()) {
     option.value = board._id;
     return option;
   }));
-  $('board-select').disabled = boards.length === 0;
-  await navigate(preferredId);
 }
+
+$('btn-load-boards').addEventListener('click', (event) => run(event.currentTarget, async () => {
+  if (!boardsCursor) return;
+  const version = boardsLoadVersion;
+  const page = await api(`/boards/page?cursor=${encodeURIComponent(boardsCursor)}`);
+  if (version !== boardsLoadVersion || !user) return;
+  const known = new Set(boards.map((board) => board._id));
+  boards.push(...page.items.filter((board) => !known.has(board._id)));
+  boardsCursor = page.nextCursor;
+  renderHome();
+  renderBoardSelect();
+  if (modal.open && !$('view-account').hidden) renderAccountBoards();
+}));
 
 async function enterWorkspace() {
   user = await api('/users/me');

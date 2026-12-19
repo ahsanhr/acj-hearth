@@ -62,6 +62,7 @@ is required. Keep `.env` private and reuse the signing secret between restarts.
 ```sh
 cd backend
 docker compose up -d --wait  # Skip when using remote MongoDB.
+../.venv/bin/python -m app.core.migrations
 ../.venv/bin/uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 ```
 

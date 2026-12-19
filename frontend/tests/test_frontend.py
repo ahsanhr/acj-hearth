@@ -55,6 +55,7 @@ def api_state():
         "refreshes": 0,
         "fail_login": False,
         "expire_tasks": False,
+        "fail_task_read": False,
         "fail_refresh": False,
         "fail_task_write": False,
         "fail_position_write": False,
@@ -108,6 +109,70 @@ def mock_api(route, state):
             respond(board, 201)
         else:
             respond(state["boards"])
+    elif path == "/boards/page":
+        all_boards = sorted(state["boards"], key=lambda row: row["_id"])
+        cursor = parse_qs(urlparse(request.url).query).get("cursor", [None])[0]
+        if cursor:
+            all_boards = [row for row in all_boards if row["_id"] > cursor]
+        page = all_boards[:100]
+        respond(
+            {
+                "items": page,
+                "nextCursor": page[-1]["_id"] if len(all_boards) > 100 else None,
+            }
+        )
+    elif path.startswith("/boards/") and method == "GET" and len(path.split("/")) == 3:
+        board_id = path.split("/")[2]
+        board = next((row for row in state["boards"] if row["_id"] == board_id), None)
+        if board is None:
+            fail("Board not found.", 404)
+        else:
+            respond(board)
+    elif path.endswith("/snapshot"):
+        if state["expire_tasks"] and request.headers.get("authorization") != (
+            "Bearer renewed-token"
+        ):
+            fail("Authentication required.")
+            return
+        board_id = path.split("/")[2]
+        all_lists = sorted(
+            (row for row in state["lists"] if row["boardID"] == board_id),
+            key=lambda row: row["_id"],
+        )
+        query = parse_qs(urlparse(request.url).query)
+        cursor = query.get("lists_cursor", [None])[0]
+        if cursor:
+            all_lists = [row for row in all_lists if row["_id"] > cursor]
+        lists = all_lists[:100]
+        failed = [row["_id"] for row in lists] if state["fail_task_read"] else []
+        task_rows = {
+            row["_id"]: [
+                task for task in state["tasks"] if task["listID"] == row["_id"]
+            ]
+            for row in lists
+        }
+        respond(
+            {
+                "lists": lists,
+                "tasks": {}
+                if failed
+                else {key: rows[:50] for key, rows in task_rows.items()},
+                "taskCursors": {}
+                if failed
+                else {
+                    key: rows[49]["_id"]
+                    for key, rows in task_rows.items()
+                    if len(rows) > 50
+                },
+                "taskErrors": failed,
+                "listsCursor": lists[-1]["_id"] if len(all_lists) > 100 else None,
+                "ownsList": any(
+                    row["ownerID"] == state["user"]["id"]
+                    for row in state["lists"]
+                    if row["boardID"] == board_id
+                ),
+            }
+        )
     elif path.endswith("/lists/"):
         board_id = path.split("/")[2]
         if method == "POST":
@@ -175,9 +240,13 @@ def mock_api(route, state):
         else:
             message.update(body)
         respond(message)
-    elif path.startswith("/lists/") and path.endswith("/tasks/"):
+    elif path.startswith("/lists/") and (
+        path.endswith("/tasks/") or path.endswith("/tasks/page")
+    ):
         list_id = path.split("/")[2]
-        if state["expire_tasks"] and request.headers["authorization"] != (
+        if state["fail_task_read"]:
+            fail("Cannot load tasks.", 503)
+        elif state["expire_tasks"] and request.headers["authorization"] != (
             "Bearer renewed-token"
         ):
             fail("Authentication required.")
@@ -186,7 +255,20 @@ def mock_api(route, state):
             state["tasks"].append(task)
             respond(task, 201)
         else:
-            respond([row for row in state["tasks"] if row["listID"] == list_id])
+            rows = [row for row in state["tasks"] if row["listID"] == list_id]
+            cursor = parse_qs(urlparse(request.url).query).get("cursor", [None])[0]
+            if cursor:
+                rows = [row for row in rows if row["_id"] > cursor]
+            page = rows[:50]
+            if path.endswith("/page"):
+                respond(
+                    {
+                        "items": page,
+                        "nextCursor": page[-1]["_id"] if len(rows) > 50 else None,
+                    }
+                )
+            else:
+                respond(rows[:50])
     elif path.startswith("/lists/") and method == "PATCH":
         if state["fail_position_write"]:
             fail("Cannot save note position.", 503)
@@ -263,7 +345,7 @@ def test_login_loads_board_and_logout(frontend_page, api_state):
     assert any(
         headers.get("authorization") == "Bearer login-token"
         for _, path, _, headers in api_state["requests"]
-        if path == "/boards/"
+        if path == "/boards/page"
     )
     page.locator("#btn-logout").click()
     expect(page.locator("#view-login")).to_be_visible()
