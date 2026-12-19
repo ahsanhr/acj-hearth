@@ -11,6 +11,7 @@ After setup, from the repository root:
 ```sh
 cd backend
 docker compose up -d --wait  # Local MongoDB only; skip for a configured remote DB.
+../.venv/bin/python -m app.core.migrations
 ../.venv/bin/uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
@@ -21,6 +22,23 @@ Refresh cookies require HTTPS; do not disable `Secure`. Same-site hosting is
 preferred; unrelated sites require `AUTH_COOKIE_SAMESITE=none` and may still face
 browser third-party-cookie restrictions. Compose is for local development, not
 production; production MongoDB needs authentication, access controls, and TLS.
+
+Database schema changes run as an explicit versioned migration before a
+deployment. Run the migration command against the configured database before
+starting new application containers:
+
+```sh
+cd backend
+../.venv/bin/python -m app.core.migrations
+```
+
+The app startup performs a lightweight schema-version check and does not create
+indexes or scan accounts. Migration v1 validates existing accounts and installs
+the canonical indexes. Migrations serialize through a database lock with a
+two-minute renewable lease; a failed migration leaves its version unrecorded so
+the idempotent migration can be retried. The lock is released on normal errors;
+after abrupt process death, its lease expires and another migration run can take
+over.
 
 Login attempts are limited to 20/minute per normalized email and 100/minute per
 client IP; registration is limited to 10/minute per IP. The IP is taken only

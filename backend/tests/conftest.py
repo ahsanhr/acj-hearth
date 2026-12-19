@@ -77,7 +77,7 @@ def api(auth_settings):
     )
     # Atlas limits database names to 38 bytes; retain 96 bits of randomness.
     database = mongo[f"hearth_test_{uuid4().hex[:24]}"]
-    application = create_app(auth_settings, database)
+    application = create_app(auth_settings, database, run_migrations=True)
     with TestClient(application, base_url="https://api.example.com") as http:
         http.headers["Origin"] = "https://app.example.com"
         try:

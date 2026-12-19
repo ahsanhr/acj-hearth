@@ -53,6 +53,44 @@ def test_board_creation_deduplicates_members_and_scopes_reads(
     assert http.get("/api/v1/boards/", headers=outsider["headers"]).json() == []
 
 
+@pytest.mark.happy_path
+def test_board_snapshot_contains_only_authorized_board_descendants(api, account_graph):
+    http, db = api
+    member, _, graph = account_graph
+    response = http.get(
+        f"/api/v1/boards/{graph['surviving']}/snapshot", headers=member["headers"]
+    )
+    assert response.status_code == 200, response.text
+    metadata = http.get(
+        f"/api/v1/boards/{graph['surviving']}", headers=member["headers"]
+    )
+    assert metadata.status_code == 200
+    assert metadata.json()["_id"] == str(graph["surviving"])
+    snapshot_data = response.json()
+    assert all(
+        row["boardID"] == str(graph["surviving"]) for row in snapshot_data["lists"]
+    )
+    allowed_list_ids = {row["_id"] for row in snapshot_data["lists"]}
+    assert set(snapshot_data["tasks"]) == allowed_list_ids
+    assert all(
+        task["listID"] == list_id
+        for list_id, tasks in snapshot_data["tasks"].items()
+        for task in tasks
+    )
+    outsider = create_account(http, db, "outsider@example.com")
+    denied = http.get(
+        f"/api/v1/boards/{graph['surviving']}/snapshot",
+        headers=outsider["headers"],
+    )
+    assert denied.status_code == 403
+    assert (
+        http.get(
+            f"/api/v1/boards/{graph['surviving']}", headers=outsider["headers"]
+        ).status_code
+        == 403
+    )
+
+
 @pytest.mark.unhappy_path
 def test_board_creator_cannot_select_another_owner(api, account):
     http, db = api

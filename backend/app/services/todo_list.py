@@ -54,6 +54,8 @@ async def get_board_todo_lists(board_id: str, *, identity, database=None):
     return [
         public_document(row)
         async for row in database.todo_lists.find({"boardID": board_id})
+        .sort("_id", 1)
+        .limit(100)
     ]
 
 

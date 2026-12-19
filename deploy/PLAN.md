@@ -5,10 +5,13 @@
 - Hearth is running on the existing EC2 instance `i-035351993b4aa973a` in
   `us-east-2`, alongside the separate knowledge-graph Docker Compose project.
 - Domain: `https://thehearthsocial.com`; Elastic IP: `16.58.37.184`.
+  The shared knowledge-graph proxy currently lacks the Hearth routes; restoring
+  them remains a separately requested approval. Instance-local Hearth is healthy.
 - MongoDB remains on the existing external cluster.
 - The existing deployment configuration is restored from `feat/auto-deploy`.
   GitHub deployments run after all lint, test, and deployment-validation checks
-  pass. The first production run must be verified through GitHub Actions.
+  pass. The GitHub OIDC → ECR → SSM rollout and instance health checks have
+  passed on main. The role trusts the repository's immutable IDs on main.
 - Activation is authorized as part of the reviewed Phase 1 CI/CD changes.
 
 ## Already prepared
@@ -32,8 +35,8 @@
 1. Review the local changes, including the earlier Docker deployment files.
    Ensure no `.env`, private keys, or database credentials are included.
 2. Preserve the Hearth domain routes in the **knowledge-graph source repository**.
-   They currently exist only in its active server release configuration and could
-   disappear on that application's next deployment. The required blocks are in
+   The active shared proxy currently lacks these routes. Restore and persist
+   them only after the separate approval. The required blocks are in
    `deploy/ec2/proxy-sites.caddy`.
 3. Create a feature branch, commit the reviewed changes, push it, and open a PR
    against `main`. Do not push directly to `main` unless ready to deploy.
@@ -64,15 +67,16 @@
 
 ## Validation so far
 
-- Seven deployment-script tests passed, covering success, initial rollback state,
-  invalid tags, pull failure, rollout failure, API failure, and rollback failure.
+- Deployment-script tests cover success, initial rollback state, invalid tags,
+  pull/migration failure, readiness/API failure, rollout failure, and rollback failure.
 - Backend and browser test results are reported by GitHub Actions for each revision.
 - Workflow validation, Bash syntax, Compose configuration, and diff checks passed.
 - IAM simulation allowed the specific Hearth document/instance and denied the
   general-purpose `AWS-RunShellScript` document for the GitHub role.
 - Require every PR quality check to pass before merging, including the full
   backend suite against a disposable replica set.
-- The GitHub OIDC → ECR → SSM → production path has **not yet been exercised**.
+- The GitHub OIDC → ECR → SSM path passed live rollout and instance checks.
+  Public HTTPS routing remains blocked on the separate shared-proxy approval.
 
 ## Operational boundaries
 

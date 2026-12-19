@@ -52,7 +52,7 @@ def fullstack_server():
         AUTH_SIGNING_SECRET=SecretStr(os.urandom(48).hex()),
         AUTH_ALLOWED_ORIGINS=[origin],
     )
-    app = create_app(settings=settings, database=database)
+    app = create_app(settings=settings, database=database, run_migrations=True)
     from fastapi.staticfiles import StaticFiles
 
     app.mount("/", StaticFiles(directory=ROOT / "frontend", html=True), name="frontend")

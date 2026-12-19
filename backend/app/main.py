@@ -7,27 +7,33 @@ from fastapi.responses import JSONResponse
 from pymongo.errors import PyMongoError
 
 from app.api.v1.api import api_router
+from app.api.v1.endpoints.health import router as health_router
 from app.core.abuse import AttemptLimiter
 from app.core.config import settings as default_settings
 from app.core.database import db
-from app.core.setup_db import setup_database
+from app.core.observability import RequestLoggingMiddleware, log_database_error
+from app.core.setup_db import setup_database, verify_database_schema
 from app.services.auth import AuthError, AuthService
 from app.services.user import AccountService
 
 
-def create_app(settings=None, database=None, *, initialize_database=True):
+def create_app(
+    settings=None, database=None, *, initialize_database=True, run_migrations=False
+):
     config = default_settings if settings is None else settings
     database = db if database is None else database
 
     @asynccontextmanager
     async def lifespan(app):
-        config.validate_auth()
-        if initialize_database:
-            hello = await database.client.admin.command("hello")
-            if not hello.get("setName"):
-                raise RuntimeError("Authentication requires a MongoDB replica set")
-            await setup_database(database)
         try:
+            config.validate_auth()
+            if initialize_database:
+                hello = await database.client.admin.command("hello")
+                if not hello.get("setName"):
+                    raise RuntimeError("Authentication requires a MongoDB replica set")
+                if run_migrations:
+                    await setup_database(database)
+                await verify_database_schema(database)
             yield
         finally:
             if initialize_database:
@@ -74,6 +80,7 @@ def create_app(settings=None, database=None, *, initialize_database=True):
 
     @app.exception_handler(PyMongoError)
     async def database_error(request: Request, exc: PyMongoError):
+        log_database_error(request, exc)
         return JSONResponse(
             {
                 "error": {
@@ -100,6 +107,8 @@ def create_app(settings=None, database=None, *, initialize_database=True):
         )
 
     app.include_router(api_router, prefix="/api/v1")
+    app.include_router(health_router, prefix="/api/v1/health", tags=["health"])
+    app.add_middleware(RequestLoggingMiddleware)
     return app
 
 

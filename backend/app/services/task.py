@@ -11,6 +11,8 @@ from app.services.resources import (
     require_list_manager,
 )
 
+TASK_PAGE_LIMIT = 50
+
 
 async def create_task(list_id: str, task: TaskCreate, *, identity, database=None):
     list_id = parse_id(list_id)
@@ -33,15 +35,39 @@ async def create_task(list_id: str, task: TaskCreate, *, identity, database=None
     return await access.auth.transaction(create)
 
 
-async def get_list_tasks(list_id: str, *, identity, database=None):
+async def get_list_task_page(
+    list_id: str, *, identity, database=None, limit=TASK_PAGE_LIMIT, cursor=None
+):
     list_id = parse_id(list_id)
     database = db if database is None else database
     access = ResourceAccess(database)
     actor = await access.actor(identity, write=False)
     await access.todo_list(list_id, actor, write=False)
-    return [
-        public_document(row) async for row in database.tasks.find({"listID": list_id})
-    ]
+    if not 1 <= limit <= TASK_PAGE_LIMIT:
+        raise AuthError(422, "validation_error", "Invalid request fields.")
+    query = {"listID": list_id}
+    if cursor is not None:
+        query["_id"] = {"$gt": parse_id(cursor)}
+    rows = (
+        await database.tasks.find(query)
+        .sort("_id", 1)
+        .limit(limit + 1)
+        .to_list(length=limit + 1)
+    )
+    has_more = len(rows) > limit
+    rows = rows[:limit]
+    return {
+        "items": [public_document(row) for row in rows],
+        "nextCursor": str(rows[-1]["_id"]) if has_more and rows else None,
+    }
+
+
+async def get_list_tasks(list_id: str, *, identity, database=None):
+    """Legacy list shape, bounded to the first task page."""
+    page = await get_list_task_page(
+        list_id, identity=identity, database=database, limit=TASK_PAGE_LIMIT
+    )
+    return page["items"]
 
 
 async def mutate_task(task_id, *, identity, database, fields=None, delete=False):

@@ -359,7 +359,7 @@ def test_email_unique_index_rejects_direct_duplicate_insert(api, account):
     )
 
 
-def test_startup_removes_obsolete_username_index(api):
+def test_migration_removes_obsolete_username_index_from_legacy_database(api):
     http, db = api
     call(
         http,
@@ -368,6 +368,7 @@ def test_startup_removes_obsolete_username_index(api):
         unique=True,
         partialFilterExpression={"username": {"$type": "string"}},
     )
+    call(http, db.schema_migrations.delete_one, {"_id": 1})
     call(http, setup_database, db)
     indexes = call(http, db.users.index_information)
     assert not any(

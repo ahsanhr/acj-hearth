@@ -57,7 +57,7 @@ def test_home_create_board_failure_is_announced(frontend_page):
 def test_home_refresh_failure_is_announced(frontend_page):
     page = frontend_page
     sign_in(page, open_board=False)
-    fail_api_request(page, "GET", "/boards/", "Cannot refresh boards.")
+    fail_api_request(page, "GET", "/boards/page", "Cannot refresh boards.")
 
     page.locator("#btn-refresh").click()
 

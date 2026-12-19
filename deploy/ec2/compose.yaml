@@ -22,7 +22,19 @@ services:
     cap_drop:
       - ALL
     healthcheck:
-      test: ["CMD", "/app/.venv/bin/python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/openapi.json', timeout=5)"]
+      test:
+        - CMD
+        - /app/.venv/bin/python
+        - -c
+        - |
+          import urllib.error
+          import urllib.request
+          try:
+              urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health/ready', timeout=5)
+          except urllib.error.HTTPError as error:
+              if error.code != 404:
+                  raise
+              urllib.request.urlopen('http://127.0.0.1:8000/openapi.json', timeout=5)
       interval: 30s
       timeout: 10s
       start_period: 60s
