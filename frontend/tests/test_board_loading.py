@@ -8,6 +8,9 @@ def sign_in(page, open_board=True):
     page.locator("#login-email").fill("alex@example.com")
     page.locator("#login-password").fill("existing-password")
     page.locator("#form-login").get_by_role("button", name="enter", exact=True).click()
+    # Clicking submit starts async login; wait until the session is established
+    # before tests deliberately expire its token or launch protected requests.
+    expect(page.locator("#home-page")).to_be_visible()
     if open_board:
         page.locator('[data-board-id="board-1"]').click()
 
