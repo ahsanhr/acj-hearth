@@ -7,11 +7,19 @@ import certifi
 import pytest
 from app.core.config import Settings
 from app.main import create_app
-from app.services import board, board_invitation, task, todo_list
 from dotenv import dotenv_values
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
 from pymongo import AsyncMongoClient
+
+
+def pytest_collection_modifyitems(items):
+    """Keep real-database scenarios out of the default mocked test run."""
+    integration_fixtures = {"api", "account", "account_graph", "conversation"}
+    for item in items:
+        uses_real_database = integration_fixtures.intersection(item.fixturenames)
+        if uses_real_database or item.get_closest_marker("e2e"):
+            item.add_marker(pytest.mark.integration)
 
 
 def _mongo_tls_options(uri: str) -> dict[str, str]:
@@ -53,7 +61,7 @@ def account_graph(api, account):
 
 
 @pytest.fixture
-def api(auth_settings, monkeypatch):
+def api(auth_settings):
     uri = os.environ.get("TEST_MONGODB_URI") or dotenv_values(
         Path(__file__).resolve().parents[1] / ".env"
     ).get("TEST_MONGODB_URI")
@@ -67,12 +75,6 @@ def api(auth_settings, monkeypatch):
     )
     # Atlas limits database names to 38 bytes; retain 96 bits of randomness.
     database = mongo[f"hearth_test_{uuid4().hex[:24]}"]
-    # Upstream resource services use module-level database references. Keep API
-    # tests isolated from the configured development/production database.
-    monkeypatch.setattr(board, "db", database)
-    monkeypatch.setattr(board_invitation, "db", database)
-    monkeypatch.setattr(todo_list, "db", database)
-    monkeypatch.setattr(task, "db", database)
     application = create_app(auth_settings, database)
     with TestClient(application, base_url="https://api.example.com") as http:
         http.headers["Origin"] = "https://app.example.com"

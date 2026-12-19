@@ -1,5 +1,7 @@
 """Saved corkboard positions: strict input validation and list-manager access."""
 
+from types import SimpleNamespace
+
 import pytest
 from app.api.deps import current_identity
 from app.api.v1.api import api_router
@@ -47,12 +49,13 @@ def test_position_schema_allows_partial_updates_without_erasing_title():
 
 def test_position_schema_is_applied_to_api_route(monkeypatch):
     app = FastAPI()
+    app.state.database = SimpleNamespace(sessions=object())
     app.include_router(api_router, prefix="/api/v1")
     identity = ({"_id": "verified-user"}, {"session_id": "verified-session"})
     app.dependency_overrides[current_identity] = lambda: identity
     calls = []
 
-    async def update(list_id, changes, *, identity):
+    async def update(list_id, changes, *, identity, database):
         calls.append((list_id, changes.model_dump(exclude_unset=True), identity))
         return {"_id": list_id, "position": changes.position.model_dump()}
 

@@ -29,6 +29,7 @@ def message_service(monkeypatch):
         "replyTo": None,
     }
     database = SimpleNamespace(messages=AsyncMock(), users=AsyncMock())
+    database.users.with_options = Mock(return_value=database.users)
     database.messages.find_one.return_value = row.copy()
     database.users.find_one.return_value = {"_id": actor, "name": "Alice"}
     access = Mock(actor=AsyncMock(return_value=actor), todo_list=AsyncMock())
@@ -63,10 +64,12 @@ def message_service(monkeypatch):
 
 
 @pytest.fixture
-def message_http(message_service, auth_settings, monkeypatch):
+def message_http(message_service, auth_settings):
     """Exercise HTTP validation without network access or live authentication."""
-    monkeypatch.setattr(message, "db", message_service.db)
-    application = create_app(auth_settings, Mock(), initialize_database=False)
+    message_service.db.sessions = AsyncMock()
+    application = create_app(
+        auth_settings, message_service.db, initialize_database=False
+    )
     application.dependency_overrides[current_identity] = lambda: (
         message_service.identity
     )
@@ -75,9 +78,8 @@ def message_http(message_service, auth_settings, monkeypatch):
 
 
 @pytest.fixture
-def conversation(api, account_graph, monkeypatch):
+def conversation(api, account_graph):
     """Use the disposable test database for message HTTP handlers too."""
     http, db = api
-    monkeypatch.setattr(message, "db", db)
     author, member, graph = account_graph
     return http, db, author, member, graph

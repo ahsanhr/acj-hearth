@@ -2,7 +2,8 @@
 
 ## Test types and organization
 
-- **Unit:** validation, JWT handling, and retry logic without MongoDB.
+- **Mocked:** default backend suite; validation, auth and resource behavior with
+  external persistence and other IO mocked.
 - **Integration:** API/service behavior against real MongoDB, including rollback
   and competing operations. Retry fakes test control flow, not database guarantees.
 - `accounts/`: account creation, updates, deletion, and permissions.
@@ -13,11 +14,11 @@
 
 ## Path groups
 
-| Marker | Cases | Purpose |
-| --- | ---: | --- |
-| `happy_path` | 21 | Valid inputs and successful operations |
-| `unhappy_path` | 59 | Validation, authentication, and authorization failures |
-| `regression` | 67 | Stateful lifecycle, integrity, rollback, and concurrency checks |
+| Marker | Purpose |
+| --- | --- |
+| `happy_path` | Valid inputs and successful operations |
+| `unhappy_path` | Validation, authentication, and authorization failures |
+| `regression` | Stateful lifecycle, integrity, rollback, and concurrency checks |
 
 Regression scenarios may include accepted and denied operations. All three
 markers are needed for full coverage.
@@ -65,7 +66,11 @@ See the [backend API guide](../README.md#api) for application behavior.
 - Set `TEST_MONGODB_URI` in the environment or `backend/.env` (environment wins).
 - Use a **disposable development replica set**, never production. Fixtures create
   and drop isolated `hearth_test_*` databases; they never fall back to `MONGODB_URI`.
-- Without a test URI, integration tests skip; unit results do not prove database safety.
+- The default suite excludes integration and fullstack tests and does not need a
+  MongoDB URI. Tests using `api`, `account`, `account_graph`, or `conversation`
+  fixtures are marked as integration automatically.
+- Without a test URI, integration tests skip locally. CI sets the URI explicitly
+  so the integration job exercises real database behavior.
 - CI supplies a local MongoDB 8 replica-set URI explicitly and starts the service
   from `backend/compose.yaml`, so a missing or unavailable database fails the job.
 - TLS options follow the URI: local replica-set tests run without TLS, while SRV
@@ -77,11 +82,14 @@ See the [backend API guide](../README.md#api) for application behavior.
 From the repository root, after `uv sync`:
 
 ```sh
-# All backend tests.
+# Default mocked backend suite; no MongoDB required.
 PYTHONPATH=backend .venv/bin/python -m pytest backend/tests -q
 
-# Select a path group; substitute unhappy_path or regression as needed.
-PYTHONPATH=backend .venv/bin/python -m pytest backend/tests -m happy_path -q
+# Real MongoDB integration suite, including the message e2e cases.
+PYTHONPATH=backend .venv/bin/python -m pytest backend/tests -m integration -q
+
+# Select a mocked path group; substitute unhappy_path or regression as needed.
+PYTHONPATH=backend .venv/bin/python -m pytest backend/tests -m "happy_path and not integration" -q
 
 # Select a feature; substitute auth, boards, tasks, or todo_lists as needed.
 PYTHONPATH=backend .venv/bin/python -m pytest backend/tests/accounts -q
@@ -90,9 +98,9 @@ PYTHONPATH=backend .venv/bin/python -m pytest backend/tests/accounts -q
 PYTHONPATH=backend .venv/bin/python -m pytest backend/tests --collect-only -q
 ```
 
-CI runs these tests with Python 3.13 and `uv run --frozen pytest backend/tests -q`
-after starting the disposable MongoDB replica set. The reusable CI workflow runs
-on pull requests and non-main branch pushes, and the deployment workflow calls
+CI runs the mocked suite by default and runs `-m integration` with Python 3.13
+and `uv run --frozen` after starting the disposable MongoDB replica set.
+The reusable CI workflow runs on pull requests and non-main branch pushes, and the deployment workflow calls
 it as a gate before deploying `main`. The backend job always stops the
 service and removes its volume, including after test failures.
 
@@ -109,15 +117,16 @@ service and removes its volume, including after test failures.
 
 ```sh
 # Fast message tests; no database needed.
-PYTHONPATH=backend .venv/bin/python -m pytest backend/tests/messages -m 'not e2e' -q
+PYTHONPATH=backend .venv/bin/python -m pytest backend/tests/messages -q
 
 # Real-database message tests (requires TEST_MONGODB_URI).
-PYTHONPATH=backend .venv/bin/python -m pytest backend/tests/messages -m e2e -q
+PYTHONPATH=backend .venv/bin/python -m pytest backend/tests/messages -m integration -q
 ```
 
-The `e2e` marker currently applies to messages only. Existing auth/account/resource
-integration tests still use their original fixtures and markers; selecting
-`not e2e` across the entire suite does NOT make it database-free.
+The `e2e` marker applies to real-database message scenarios. Other tests that
+request real database fixtures are marked `integration` during collection.
+`fullstack` browser tests are excluded from the backend default and integration
+commands.
 
 The message tests enforce this contract: message text preserved verbatim,
 1–5,000 characters,
@@ -129,3 +138,5 @@ attempts return `409 message_deleted`. Routes use `/lists/{list_id}/messages/`
 and `/messages/{message_id}` under `/api/v1`.
 
 [Frontend browser tests](../../frontend/tests/README.md) are separate.
+
+For the real browser, HTTPS API, and MongoDB flow, see the [full-stack tests](../../e2e/README.md). Explicit `-m` expressions override the default test-layer filter.

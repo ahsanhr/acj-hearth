@@ -43,3 +43,4 @@ tombstones and replies persist after Refresh messages. HTTPS is required for the
 real backend's secure refresh cookie.
 
 For backend tests, see the [backend test guide](../../backend/tests/README.md).
+For real browser, HTTPS, API and replica set coverage, see the [full stack test guide](../../e2e/README.md).

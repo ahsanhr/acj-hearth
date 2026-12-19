@@ -34,6 +34,7 @@ def create_app(settings=None, database=None, *, initialize_database=True):
 
     app = FastAPI(title="HEARTH API", lifespan=lifespan)
     app.state.settings = config
+    app.state.database = database
     app.state.auth_service = AuthService(database)
     app.state.account_service = AccountService(database, app.state.auth_service)
     app.add_middleware(
