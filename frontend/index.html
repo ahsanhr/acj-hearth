@@ -27,6 +27,8 @@
                 <span class="nav-user">Welcome, <button id="navbar-user-display-name" type="button" aria-haspopup="dialog"></button>!</span>
                 <button id="btn-logout" class="pill-btn" type="button">Log out</button>
             </nav>
+            <p id="app-error" class="error" role="alert" hidden></p>
+            <p id="app-status" role="status" aria-live="polite"></p>
             <section id="home-page" aria-labelledby="home-title">
                 <h2 id="home-title">Your boards</h2>
                 <p id="home-empty" hidden>No boards yet. Create your first board or join one below.</p>
@@ -52,8 +54,6 @@
                     <div class="header-tag">
                         <h1 id="board-heading">Hearth</h1>
                         <p id="move-help">Drag a note by its pin to move.</p>
-                        <p id="app-error" class="error" role="alert" hidden></p>
-                        <p id="app-status" role="status" aria-live="polite"></p>
                     </div>
                     <div id="lists" class="board-lists"></div>
                 </div>

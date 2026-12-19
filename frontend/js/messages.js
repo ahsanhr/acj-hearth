@@ -54,6 +54,9 @@ export function renderMessages(listId, userId) {
   const rows = element('ol', undefined, 'message-list');
   rows.setAttribute('aria-label', 'Messages');
   const records = new Map();
+  // Drafts belong to this mounted list panel and are keyed by message ID so
+  // refresh/load-more renders cannot discard an in-progress edit.
+  const editDrafts = new Map();
   let nextCursor = null;
   let loaded = false;
   let busy = false;
@@ -123,11 +126,21 @@ export function renderMessages(listId, userId) {
     actions.append(button('Reply', () => setReply(message.id)));
     if (!message.deleted && message.userID === userId) {
       const editor = element('form', undefined, 'message-editor');
-      editor.hidden = true;
-      const edited = messageInput(editor, 'Edit message text', message.message);
+      const draft = editDrafts.get(message.id);
+      editor.hidden = !draft?.open;
+      const edited = messageInput(editor, 'Edit message text', draft?.value ?? message.message);
+      edited.addEventListener('input', () => {
+        const current = editDrafts.get(message.id) || { open: true };
+        editDrafts.set(message.id, { ...current, value: edited.value, open: true });
+      });
       const save = element('button', 'Save message', 'pill-btn');
       save.type = 'submit';
-      editor.append(save, button('Cancel edit', () => { editor.hidden = true; }));
+      editor.append(save, button('Cancel edit', () => {
+        edited.value = message.message;
+        edited.dispatchEvent(new Event('input'));
+        editDrafts.delete(message.id);
+        editor.hidden = true;
+      }));
       editor.addEventListener('submit', (event) => {
         event.preventDefault();
         perform(async () => {
@@ -135,19 +148,29 @@ export function renderMessages(listId, userId) {
             method: 'PATCH', body: { message: edited.value },
           });
           if (!panel.isConnected) return;
+          editDrafts.delete(message.id);
           records.set(updated.id, updated);
           paint();
           status.textContent = 'Message saved.';
         });
       });
       actions.append(button('Edit message', () => {
-        editor.hidden = !editor.hidden;
-        if (!editor.hidden) edited.focus();
+        const open = editor.hidden;
+        editor.hidden = !open;
+        if (open) {
+          editDrafts.set(message.id, { value: edited.value, open: true });
+          edited.focus();
+        } else {
+          edited.value = message.message;
+          edited.dispatchEvent(new Event('input'));
+          editDrafts.delete(message.id);
+        }
       }), button('Delete message', () => {
         if (!window.confirm('Delete this message? Its content will be permanently removed.')) return;
         perform(async () => {
           const deleted = await api(`/messages/${encodeURIComponent(message.id)}`, { method: 'DELETE' });
           if (!panel.isConnected) return;
+          editDrafts.delete(message.id);
           records.set(deleted.id, deleted);
           paint();
           status.textContent = 'Message deleted.';

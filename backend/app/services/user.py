@@ -99,8 +99,9 @@ class AccountService:
         await self.auth.transaction(remove)
 
     async def _cleanup(self, uid, tx):
-        # Inventory: boards(createdBy/members), todo_lists(boardID/ownerID),
-        # tasks(listID), messages(listID/userID/replyTo), sessions(user_id).
+        # Inventory: boards(createdBy/members), board_invitations(boardID),
+        # todo_lists(boardID/ownerID), tasks(listID),
+        # messages(listID/userID/replyTo), sessions(user_id).
         # Include historical lists/messages even after a user left a board.
         boards = await self.db.boards.find(
             {"$or": [{"createdBy": uid}, {"members": uid}]},
@@ -137,6 +138,9 @@ class AccountService:
         await self.db.tasks.delete_many({"listID": {"$in": list_ids}}, session=tx)
         await self.db.messages.delete_many({"listID": {"$in": list_ids}}, session=tx)
         await self.db.todo_lists.delete_many({"_id": {"$in": list_ids}}, session=tx)
+        await self.db.board_invitations.delete_many(
+            {"boardID": {"$in": owned}}, session=tx
+        )
         await self.db.boards.delete_many({"_id": {"$in": owned}}, session=tx)
 
         await self.db.boards.update_many(

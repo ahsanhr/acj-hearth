@@ -1,5 +1,6 @@
 """Account contracts: data integrity."""
 
+import hashlib
 from copy import deepcopy
 
 import pytest
@@ -143,6 +144,22 @@ def test_delete_cascades_owned_boards_but_preserves_other_users_conversations(
     assert extra_login.status_code == 200
     extra_headers = {"Authorization": f"Bearer {extra_login.json()['access_token']}"}
     extra_refresh = http.cookies.get(COOKIE_NAME)
+    owned_invitation = http.post(
+        f"/api/v1/boards/{graph['owned']}/invitations",
+        headers=account["headers"],
+    )
+    surviving_invitation = http.post(
+        f"/api/v1/boards/{graph['surviving']}/invitations",
+        headers=other["headers"],
+    )
+    assert owned_invitation.status_code == surviving_invitation.status_code == 201
+    owned_token_hash = hashlib.sha256(
+        owned_invitation.json()["token"].encode("utf-8")
+    ).hexdigest()
+    surviving_token_hash = hashlib.sha256(
+        surviving_invitation.json()["token"].encode("utf-8")
+    ).hexdigest()
+    other_user = call(http, db.users.find_one, {"_id": oid})
     other_sessions = call(http, db.sessions.find_one, {"user_id": oid})
     # Observe cleanup only; the later replacement-account insert is deliberately
     # not a transaction and must not inherit this instrumentation.
@@ -156,14 +173,23 @@ def test_delete_cascades_owned_boards_but_preserves_other_users_conversations(
         )
     assert response.status_code == 204, response.text
     assert_one_transaction(
-        writes, {"users", "sessions", "boards", "todo_lists", "tasks", "messages"}
+        writes,
+        {
+            "users",
+            "sessions",
+            "boards",
+            "board_invitations",
+            "todo_lists",
+            "tasks",
+            "messages",
+        },
     )
     assert response.content == b""
     assert response.headers.get("cache-control") == "no-store"
     cleared_cookie(response)
     assert call(http, db.users.find_one, {"_id": uid}) is None
     assert call(http, db.sessions.count_documents, {"user_id": uid}) == 0
-    assert call(http, db.users.find_one, {"_id": oid}) == other["user"]
+    assert call(http, db.users.find_one, {"_id": oid}) == other_user
     assert (
         call(http, db.sessions.find_one, {"_id": other_sessions["_id"]})
         == other_sessions
@@ -175,6 +201,16 @@ def test_delete_cascades_owned_boards_but_preserves_other_users_conversations(
         ("messages", graph["cascade_message"]),
     ]:
         assert call(http, db[collection].find_one, {"_id": identifier}) is None
+    assert (
+        call(http, db.board_invitations.find_one, {"token_hash": owned_token_hash})
+        is None
+    )
+    surviving_invite = call(
+        http, db.board_invitations.find_one, {"token_hash": surviving_token_hash}
+    )
+    assert surviving_invite is not None
+    assert surviving_invite["boardID"] == graph["surviving"]
+    assert surviving_invite["createdBy"] == oid
     board = call(http, db.boards.find_one, {"_id": graph["surviving"]})
     assert board["createdBy"] == oid
     assert board["members"] == [oid]

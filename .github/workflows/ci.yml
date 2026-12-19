@@ -28,8 +28,8 @@ jobs:
         with:
           enable-cache: true
       - run: uv sync --frozen
-      - run: uv run --frozen ruff check backend deploy
-      - run: uv run --frozen ruff format --check backend deploy
+      - run: uv run --frozen ruff check backend deploy frontend/tests
+      - run: uv run --frozen ruff format --check backend deploy frontend/tests
 
   frontend-lint:
     name: Frontend lint
