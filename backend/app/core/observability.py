@@ -9,6 +9,7 @@ from uuid import uuid4
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 from starlette.responses import JSONResponse
+from starlette.routing import NoMatchFound
 
 REQUEST_ID_PATTERN = re.compile(r"\A[A-Za-z0-9][A-Za-z0-9._-]{0,63}\Z")
 _SAFE_METHODS = {"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"}
@@ -48,6 +49,19 @@ def _request_id(scope):
     return value if REQUEST_ID_PATTERN.fullmatch(value) else uuid4().hex
 
 
+def _route_template(request):
+    route = request.scope.get("route")
+    if route is None:
+        return "unmatched"
+    # Included routers may expose a relative route.path; resolve the full route
+    # using constant placeholders so no path parameter values enter logs.
+    try:
+        placeholders = {key: "{" + key + "}" for key in request.path_params}
+        return str(request.app.url_path_for(route.name, **placeholders))
+    except (NoMatchFound, ValueError, TypeError, AssertionError):
+        return getattr(route, "path_format", getattr(route, "path", "unmatched"))
+
+
 class RequestLoggingMiddleware(BaseHTTPMiddleware):
     """Log safe request metadata and attach a validated correlation ID."""
 
@@ -77,8 +91,7 @@ class RequestLoggingMiddleware(BaseHTTPMiddleware):
                 headers={"Cache-Control": "no-store"},
             )
         response.headers["X-Request-ID"] = request_id
-        route = request.scope.get("route")
-        route_template = getattr(route, "path", "unmatched")
+        route_template = _route_template(request)
         _log(
             logging.INFO,
             "http_request",

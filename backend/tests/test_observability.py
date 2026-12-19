@@ -9,7 +9,7 @@ from app.core.observability import (
     get_logger,
     log_database_error,
 )
-from fastapi import FastAPI, Request
+from fastapi import APIRouter, FastAPI, Request
 from fastapi.testclient import TestClient
 
 
@@ -106,5 +106,27 @@ def test_database_error_helper_omits_exception_text():
         assert "RuntimeError" in logged
         assert "secret" not in logged
         assert "mongodb://" not in logged
+    finally:
+        logger.removeHandler(handler)
+
+
+def test_included_router_logs_full_template_without_parameter_values():
+    logger, handler, stream = _capture_logs()
+    app = FastAPI()
+    child = APIRouter()
+
+    @child.get("/items/{item_id}")
+    async def included_item(item_id: str):
+        return {"ok": True}
+
+    app.include_router(child, prefix="/api/v1")
+    app.add_middleware(RequestLoggingMiddleware)
+    try:
+        with TestClient(app) as client:
+            response = client.get("/api/v1/items/private-item")
+        assert response.status_code == 200
+        event = json.loads(stream.getvalue().splitlines()[-1])
+        assert event["route"] == "/api/v1/items/{item_id}"
+        assert "private-item" not in stream.getvalue()
     finally:
         logger.removeHandler(handler)
