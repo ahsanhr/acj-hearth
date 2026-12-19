@@ -1,0 +1,127 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches-ignore:
+      - main
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  python-lint:
+    name: Python lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - run: uv sync --frozen
+      - run: uv run --frozen ruff check backend deploy
+      - run: uv run --frozen ruff format --check backend deploy
+
+  frontend-lint:
+    name: Frontend lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - run: npm ci
+      - run: npm run lint
+
+  backend-tests:
+    name: Backend tests (MongoDB replica set)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      MONGODB_URI: mongodb://localhost:27017/?replicaSet=rs0
+      TEST_MONGODB_URI: mongodb://localhost:27017/?replicaSet=rs0
+      PYTHONPATH: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - run: uv sync --frozen
+      - name: Start MongoDB replica set
+        run: docker compose -f backend/compose.yaml up -d --wait
+      - name: Prepare test report directory
+        run: mkdir -p test-results
+      - name: Run backend tests
+        run: uv run --frozen pytest backend/tests -q --junitxml=test-results/backend.xml
+      - name: Upload backend test report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-test-report
+          path: test-results/backend.xml
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Show MongoDB logs on failure
+        if: failure()
+        run: docker compose -f backend/compose.yaml logs mongo
+      - name: Stop MongoDB
+        if: always()
+        run: docker compose -f backend/compose.yaml down -v
+
+  browser-tests:
+    name: Browser tests (Chromium)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      PYTHONPATH: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - run: uv sync --frozen
+      - run: uv run --frozen playwright install --with-deps chromium
+      - run: mkdir -p test-results
+      - run: uv run --frozen pytest frontend/tests -q --junitxml=test-results/browser.xml
+      - name: Upload browser test report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-test-report
+          path: test-results/browser.xml
+          if-no-files-found: warn
+          retention-days: 7
+
+  deployment-validation:
+    name: Deployment validation (no AWS access)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Check deployment shell syntax
+        run: bash -n deploy/ec2/deploy.sh
+      - name: Validate deployment Compose configuration
+        run: docker compose -f deploy/ec2/compose.yaml config --no-env-resolution --quiet
+      - name: Test deployment control flow
+        run: python -m unittest discover -s deploy/ec2 -p 'test_*.py' -v

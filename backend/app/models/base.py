@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Annotated
 
 from bson import ObjectId
@@ -39,4 +39,4 @@ class MongoModel(BaseModel):
 
 
 def current_time():
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)

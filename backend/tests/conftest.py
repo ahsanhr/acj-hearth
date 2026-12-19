@@ -1,8 +1,9 @@
 import os
-import certifi
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
 
+import certifi
 import pytest
 from app.core.config import Settings
 from app.main import create_app
@@ -11,6 +12,19 @@ from dotenv import dotenv_values
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
 from pymongo import AsyncMongoClient
+
+
+def _mongo_tls_options(uri: str) -> dict[str, str]:
+    """Trust the system CA bundle only for MongoDB connections using TLS."""
+    parsed = urlsplit(uri)
+    query = parse_qs(parsed.query)
+    tls_value = (query.get("tls") or query.get("ssl") or [None])[0]
+    tls_enabled = (
+        str(tls_value).lower() in {"true", "1"}
+        if tls_value is not None
+        else parsed.scheme == "mongodb+srv"
+    )
+    return {"tlsCAFile": certifi.where()} if tls_enabled else {}
 
 
 @pytest.fixture
@@ -49,7 +63,7 @@ def api(auth_settings, monkeypatch):
         uri,
         tz_aware=True,
         serverSelectionTimeoutMS=5000,
-        tlsCAFile=certifi.where(),
+        **_mongo_tls_options(uri),
     )
     # Atlas limits database names to 38 bytes; retain 96 bits of randomness.
     database = mongo[f"hearth_test_{uuid4().hex[:24]}"]

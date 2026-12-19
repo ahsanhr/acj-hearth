@@ -1,11 +1,10 @@
 """Tests for HEARTH board invitations."""
 
 import hashlib
-
 from datetime import timedelta
-from app.core.security import utcnow
 
 import pytest
+from app.core.security import utcnow
 from bson import ObjectId
 
 from tests.support.accounts import create_account

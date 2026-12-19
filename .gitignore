@@ -217,6 +217,9 @@ __marimo__/
 # Streamlit
 .streamlit/secrets.toml
 
+# Node.js tooling dependencies
+node_modules/
+
 
 # idk what that is
 .idea

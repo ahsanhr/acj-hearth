@@ -18,9 +18,10 @@ class Settings(BaseSettings):
     AUTH_COOKIE_SAMESITE: Literal["lax", "strict", "none"] = "lax"
 
     def validate_auth(self):
-        if not self.AUTH_SIGNING_SECRET or len(
-            self.AUTH_SIGNING_SECRET.get_secret_value().encode()
-        ) < 32:
+        if (
+            not self.AUTH_SIGNING_SECRET
+            or len(self.AUTH_SIGNING_SECRET.get_secret_value().encode()) < 32
+        ):
             raise ValueError("AUTH_SIGNING_SECRET must contain at least 32 bytes")
         if not self.AUTH_KEY_ID or not self.AUTH_ISSUER or not self.AUTH_AUDIENCE:
             raise ValueError("JWT key ID, issuer, and audience must not be empty")
@@ -38,16 +39,16 @@ class Settings(BaseSettings):
             if (
                 parsed.scheme not in {"http", "https"}
                 or not parsed.netloc
-                or parsed.path or parsed.query or parsed.fragment
-                or parsed.username or parsed.password
+                or parsed.path
+                or parsed.query
+                or parsed.fragment
+                or parsed.username
+                or parsed.password
                 or "*" in origin
             ):
                 raise ValueError("Allowed origins must be exact HTTP(S) origins")
 
-    model_config = SettingsConfigDict(
-        env_file=".env",
-        extra="ignore"
-    )
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
 
 settings = Settings()

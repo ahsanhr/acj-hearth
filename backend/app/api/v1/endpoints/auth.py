@@ -1,4 +1,4 @@
-from datetime import timezone
+from datetime import UTC
 
 from fastapi import APIRouter, Depends, Request, Response
 
@@ -29,7 +29,7 @@ def token_response(request: Request, response: Response, session, raw):
         COOKIE_NAME,
         raw,
         path=COOKIE_PATH,
-        expires=session["refresh_expires_at"].astimezone(timezone.utc),
+        expires=session["refresh_expires_at"].astimezone(UTC),
         httponly=True,
         secure=True,
         samesite=settings.AUTH_COOKIE_SAMESITE,
