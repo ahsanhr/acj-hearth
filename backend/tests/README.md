@@ -66,6 +66,10 @@ See the [backend API guide](../README.md#api) for application behavior.
 - Use a **disposable development replica set**, never production. Fixtures create
   and drop isolated `hearth_test_*` databases; they never fall back to `MONGODB_URI`.
 - Without a test URI, integration tests skip; unit results do not prove database safety.
+- CI supplies a local MongoDB 8 replica-set URI explicitly and starts the service
+  from `backend/compose.yaml`, so a missing or unavailable database fails the job.
+- TLS options follow the URI: local replica-set tests run without TLS, while SRV
+  and explicitly TLS-enabled URIs use the certifi CA bundle.
 - FastAPI runs in-process. No separate backend server or Caddy is required.
 
 ## Run
@@ -85,6 +89,12 @@ PYTHONPATH=backend .venv/bin/python -m pytest backend/tests/accounts -q
 # Inspect parameterized cases without executing them.
 PYTHONPATH=backend .venv/bin/python -m pytest backend/tests --collect-only -q
 ```
+
+CI runs these tests with Python 3.13 and `uv run --frozen pytest backend/tests -q`
+after starting the disposable MongoDB replica set. The reusable CI workflow runs
+on pull requests and non-main branch pushes, and the deployment workflow calls
+it as a gate before deploying `main`. The backend job always stops the
+service and removes its volume, including after test failures.
 
 ## Message test layers
 

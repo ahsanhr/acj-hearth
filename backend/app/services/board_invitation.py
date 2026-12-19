@@ -1,4 +1,3 @@
-
 """Secure invitation creation for HEARTH boards."""
 
 import hashlib
@@ -9,7 +8,6 @@ from app.core.database import db
 from app.core.security import utcnow
 from app.services.auth import AuthError
 from app.services.resources import ResourceAccess, parse_id
-
 
 INVITATION_LIFETIME = timedelta(days=7)
 
@@ -105,4 +103,3 @@ async def accept_board_invitation(token, *, identity, database=None):
         }
 
     return await access.auth.transaction(accept)
-

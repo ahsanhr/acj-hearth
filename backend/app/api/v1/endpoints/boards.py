@@ -1,13 +1,13 @@
-
 from fastapi import APIRouter, Depends, status
 
 from app.api.deps import current_identity
 from app.schemas.board import BoardCreate
 from app.services.board import create_board, get_all_boards
 from app.services.board_invitation import (
-    create_board_invitation,
     accept_board_invitation,
+    create_board_invitation,
 )
+
 router = APIRouter()
 
 
@@ -33,6 +33,7 @@ async def generate_board_invitation(
         board_id,
         identity=identity,
     )
+
 
 @router.post("/invitations/{token}/accept")
 async def join_board_with_invitation(

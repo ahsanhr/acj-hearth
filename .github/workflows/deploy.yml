@@ -1,0 +1,79 @@
+name: Deploy Hearth
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: Quality checks
+    uses: ./.github/workflows/ci.yml
+
+  deploy:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: checks
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    concurrency:
+      group: hearth-production
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      AWS_REGION: us-east-2
+      REGISTRY: 679289940338.dkr.ecr.us-east-2.amazonaws.com
+      IMAGE_TAG: ${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: aws-actions/configure-aws-credentials@ff717079ee2060e4bcee96c4779b553acc87447c # v4
+        with:
+          role-to-assume: arn:aws:iam::679289940338:role/HearthGitHubDeploy
+          aws-region: ${{ env.AWS_REGION }}
+      - uses: aws-actions/amazon-ecr-login@7290e214a610b32bc0eef81748948b6d466a8783 # v2
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+      - name: Build and push API
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: .
+          file: deploy/ec2/Dockerfile.backend
+          platforms: linux/arm64
+          push: true
+          tags: ${{ env.REGISTRY }}/hearth-api:${{ env.IMAGE_TAG }}
+      - name: Build and push web
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: .
+          file: deploy/ec2/Dockerfile.web
+          platforms: linux/arm64
+          push: true
+          tags: ${{ env.REGISTRY }}/hearth-web:${{ env.IMAGE_TAG }}
+      - name: Deploy and await health checks
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Queued jobs are not guaranteed FIFO. Never deploy an outdated main commit.
+          if [[ $(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha) != "$GITHUB_SHA" ]]; then
+            echo 'Skipping superseded commit.'; exit 0
+          fi
+          command_id=$(aws ssm send-command --instance-ids i-035351993b4aa973a \
+            --document-name Hearth-Deploy --parameters "ImageTag=$IMAGE_TAG" \
+            --query Command.CommandId --output text)
+          for attempt in {1..180}; do
+            if result=$(aws ssm get-command-invocation --command-id "$command_id" \
+              --instance-id i-035351993b4aa973a --output json 2>/dev/null); then
+              case $(jq -r .Status <<< "$result") in
+                Success) jq -r .StandardOutputContent <<< "$result"; exit 0 ;;
+                Pending|InProgress|Delayed) ;;
+                *) jq -r '.StandardOutputContent, .StandardErrorContent' <<< "$result"; exit 1 ;;
+              esac
+            fi
+            sleep 5
+          done
+          echo "Timed out waiting for SSM command $command_id"; exit 1

@@ -1,0 +1,6 @@
+FROM caddy:2-alpine
+COPY deploy/ec2/Caddyfile /etc/caddy/Caddyfile
+COPY frontend/index.html /srv/frontend/index.html
+COPY frontend/css /srv/frontend/css
+COPY frontend/js /srv/frontend/js
+EXPOSE 8080

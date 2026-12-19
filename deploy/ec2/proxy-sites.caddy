@@ -1,0 +1,9 @@
+# Append these sites to the EXISTING public proxy's Caddyfile.
+# Keep this in the knowledge-graph deployment source, not just a release directory.
+thehearthsocial.com {
+	reverse_proxy hearth-web:8080
+}
+
+www.thehearthsocial.com {
+	redir https://thehearthsocial.com{uri} permanent
+}

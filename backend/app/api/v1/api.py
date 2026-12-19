@@ -21,23 +21,13 @@ api_router.add_api_route(
     tags=["messages"],
 )
 
-api_router.include_router(
-    boards.router,
-    prefix="/boards",
-    tags=["boards"]
-)
+api_router.include_router(boards.router, prefix="/boards", tags=["boards"])
 
 api_router.include_router(
-    todo_lists.router,
-    prefix="/boards/{board_id}/lists",
-    tags=["todo-lists"]
+    todo_lists.router, prefix="/boards/{board_id}/lists", tags=["todo-lists"]
 )
 
-api_router.include_router(
-    tasks.router,
-    prefix="/lists/{list_id}/tasks",
-    tags=["tasks"]
-)
+api_router.include_router(tasks.router, prefix="/lists/{list_id}/tasks", tags=["tasks"])
 
 api_router.add_api_route(
     "/lists/{list_id}",
@@ -47,15 +37,9 @@ api_router.add_api_route(
 )
 
 api_router.add_api_route(
-    "/tasks/{task_id}",
-    tasks.edit_task,
-    methods=["PATCH"],
-    tags=["tasks"]
+    "/tasks/{task_id}", tasks.edit_task, methods=["PATCH"], tags=["tasks"]
 )
 
 api_router.add_api_route(
-    "/tasks/{task_id}",
-    tasks.remove_task,
-    methods=["DELETE"],
-    tags=["tasks"]
+    "/tasks/{task_id}", tasks.remove_task, methods=["DELETE"], tags=["tasks"]
 )

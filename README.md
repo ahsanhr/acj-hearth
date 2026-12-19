@@ -98,6 +98,18 @@ On subsequent runs, repeat steps 2–3 only; do not regenerate secrets/certifica
 Stop FastAPI/Caddy with Ctrl+C, or nginx with `brew services stop nginx`.
 Stop local MongoDB with `docker compose stop` from `backend/`.
 
+## Continuous integration
+
+Pull requests and pushes to branches other than `main` run separate Python lint,
+frontend lint, backend test, Chromium browser test, and deployment validation
+jobs. Deployment validation checks shell syntax and Compose configuration and
+runs mocked deployment control-flow tests without AWS access. The deployment
+workflow calls these checks before deploying to the existing AWS instance from
+`main`. Backend tests start the disposable MongoDB 8 replica set from
+`backend/compose.yaml`; CI points both MongoDB settings at that local service
+and never reads a developer `.env` file. Browser tests use their mocked API.
+See the [backend test guide](backend/tests/README.md) for local test setup.
+
 ## Using the board
 
 Sign up or log in to see **Your boards** on the home page. Open any board card,

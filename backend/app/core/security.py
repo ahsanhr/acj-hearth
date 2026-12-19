@@ -1,13 +1,14 @@
 """Password hashing and strictly validated, short-lived access JWTs."""
-from datetime import datetime, timedelta, timezone
+
 import hashlib
 import secrets
+from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
+import jwt
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
 from bson import ObjectId
-import jwt
 
 from app.core.config import Settings
 
@@ -16,7 +17,7 @@ REQUIRED_CLAIMS = ["sub", "sid", "exp", "iat", "jti", "iss", "aud"]
 
 
 def utcnow():
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 def hash_password(password: str) -> str:
@@ -45,7 +46,9 @@ def issue_access_token(session: dict, settings: Settings) -> str:
             "sub": str(session["user_id"]),
             "sid": session["session_id"],
             "iat": int(now.timestamp()),
-            "exp": int(min(now + timedelta(minutes=15), session["expires_at"]).timestamp()),
+            "exp": int(
+                min(now + timedelta(minutes=15), session["expires_at"]).timestamp()
+            ),
             "jti": str(uuid4()),
             "iss": settings.AUTH_ISSUER,
             "aud": settings.AUTH_AUDIENCE,
@@ -67,12 +70,18 @@ def decode_access_token(token: str, settings: Settings) -> dict:
     if key is None:
         raise jwt.InvalidTokenError("Unknown key ID")
     claims = jwt.decode(
-        token, key.get_secret_value(), algorithms=["HS256"],
-        issuer=settings.AUTH_ISSUER, audience=settings.AUTH_AUDIENCE,
-        leeway=30, options={"require": REQUIRED_CLAIMS, "strict_aud": True},
+        token,
+        key.get_secret_value(),
+        algorithms=["HS256"],
+        issuer=settings.AUTH_ISSUER,
+        audience=settings.AUTH_AUDIENCE,
+        leeway=30,
+        options={"require": REQUIRED_CLAIMS, "strict_aud": True},
     )
-    if any(not isinstance(claims[name], str) or not claims[name]
-           for name in ["sub", "sid", "jti", "iss", "aud"]):
+    if any(
+        not isinstance(claims[name], str) or not claims[name]
+        for name in ["sub", "sid", "jti", "iss", "aud"]
+    ):
         raise jwt.InvalidTokenError("Invalid claim types")
     if any(type(claims[name]) is not int for name in ["exp", "iat"]):
         raise jwt.InvalidTokenError("Invalid timestamp types")

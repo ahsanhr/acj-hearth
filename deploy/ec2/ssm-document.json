@@ -1,0 +1,25 @@
+{
+  "schemaVersion": "2.2",
+  "description": "Deploy only Hearth images on its shared EC2 host",
+  "parameters": {
+    "ImageTag": {
+      "type": "String",
+      "description": "Commit SHA, GitHub run ID, and run attempt",
+      "allowedPattern": "^[a-f0-9]{40}-[0-9]+-[0-9]+$",
+      "interpolationType": "ENV_VAR"
+    }
+  },
+  "mainSteps": [
+    {
+      "action": "aws:runShellScript",
+      "name": "deployHearth",
+      "inputs": {
+        "timeoutSeconds": "900",
+        "runCommand": [
+          "set -eu",
+          "/opt/hearth/app/deploy/ec2/deploy.sh \"$SSM_ImageTag\""
+        ]
+      }
+    }
+  ]
+}
