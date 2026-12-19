@@ -9,8 +9,8 @@ from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError, PyMongoError
 from pymongo.read_concern import ReadConcern
 from pymongo.write_concern import WriteConcern
-from starlette.concurrency import run_in_threadpool
 
+from app.core.abuse import PasswordWorkGate
 from app.core.security import (
     new_refresh_token,
     refresh_hash,
@@ -20,10 +20,11 @@ from app.core.security import (
 
 
 class AuthError(Exception):
-    def __init__(self, status: int, code: str, message: str):
+    def __init__(self, status: int, code: str, message: str, retry_after=None):
         self.status = status
         self.code = code
         self.message = message
+        self.retry_after = retry_after
 
 
 def unauthorized():
@@ -48,10 +49,11 @@ def renewal_failed():
 
 
 class AuthService:
-    def __init__(self, db):
+    def __init__(self, db, password_work_capacity=2):
         self.db = db
         self.users = db.users
         self.sessions = db.sessions
+        self.password_work = PasswordWorkGate(password_work_capacity)
 
     async def transaction(self, operation):
         """Retry conflicts, but never replay writes on an ambiguous commit."""
@@ -107,9 +109,10 @@ class AuthService:
         user = await self.users.find_one(
             {"email": email.strip().casefold(), "disabled": False}
         )
-        if not user or not await run_in_threadpool(
+        valid_password = bool(user) and await self.password_work.run(
             verify_password, password, user.get("password_hash", "")
-        ):
+        )
+        if not valid_password:
             raise AuthError(401, "invalid_credentials", "Invalid email or password.")
 
         # A duplicate ID/hash aborts its transaction; regenerate rather than overwrite.
@@ -275,7 +278,7 @@ class AuthService:
         await self.transaction(remove)
 
     async def confirm_password(self, user, current_password):
-        if not await run_in_threadpool(
+        if not await self.password_work.run(
             verify_password, current_password, user["password_hash"]
         ):
             raise AuthError(400, "incorrect_password", "Current password is incorrect.")

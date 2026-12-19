@@ -2,10 +2,13 @@ from fastapi import APIRouter, Depends, status
 
 from app.api.deps import current_identity, get_database
 from app.schemas.board import BoardCreate
+from app.schemas.invitation import InvitationAccept
 from app.services.board import create_board, get_all_boards
 from app.services.board_invitation import (
     accept_board_invitation,
     create_board_invitation,
+    list_board_invitations,
+    revoke_board_invitation,
 )
 
 router = APIRouter()
@@ -43,14 +46,35 @@ async def generate_board_invitation(
     )
 
 
-@router.post("/invitations/{token}/accept")
+@router.get("/{board_id}/invitations")
+async def get_board_invitations(
+    board_id: str,
+    identity=Depends(current_identity),
+    database=Depends(get_database),
+):
+    return await list_board_invitations(board_id, identity=identity, database=database)
+
+
+@router.delete("/{board_id}/invitations/{invitation_id}")
+async def delete_board_invitation(
+    board_id: str,
+    invitation_id: str,
+    identity=Depends(current_identity),
+    database=Depends(get_database),
+):
+    return await revoke_board_invitation(
+        board_id, invitation_id, identity=identity, database=database
+    )
+
+
+@router.post("/invitations/accept")
 async def join_board_with_invitation(
-    token: str,
+    request: InvitationAccept,
     identity=Depends(current_identity),
     database=Depends(get_database),
 ):
     return await accept_board_invitation(
-        token,
+        request.token,
         identity=identity,
         database=database,
     )

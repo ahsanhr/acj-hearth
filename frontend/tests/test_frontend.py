@@ -208,9 +208,12 @@ def mock_api(route, state):
         else:
             task.update(body)
             respond(task)
-    elif path.endswith("/invitations"):
-        respond({"token": "share-token", "expiresAt": "2026-12-01"}, 201)
-    elif path == "/boards/invitations/share-token/accept":
+    elif path.endswith("/invitations") and method == "POST":
+        respond(
+            {"id": "invitation-1", "token": "share-token", "expiresAt": "2026-12-01"},
+            201,
+        )
+    elif path == "/boards/invitations/accept":
         respond({"boardID": "board-1"})
     else:
         fail(f"Unexpected API request: {method} {path}", 404)
@@ -375,17 +378,28 @@ def test_task_failure_rolls_back_checkbox(frontend_page, api_state):
     expect(checkbox).to_be_enabled()
 
 
-def test_invitations_and_link_prefill(frontend_page):
+def test_invitations_and_link_prefill(frontend_page, api_state):
     page = frontend_page
-    page.goto(f"{page.url}?invite=share-token")
+    page.goto(f"{page.url.split('#', 1)[0]}?fresh=1#invite=share-token")
+    expect(page.locator("#invitation-token")).to_have_value("share-token")
     sign_in(page, open_board=False)
     expect(page.locator("#invitation-token")).to_have_value("share-token")
     page.get_by_role("button", name="Join board", exact=True).click()
     expect(page.locator("#invitation-token")).to_have_value("")
+    acceptance = [
+        request
+        for request in api_state["requests"]
+        if request[1] == "/boards/invitations/accept"
+    ]
+    assert acceptance[-1][0:3] == (
+        "POST",
+        "/boards/invitations/accept",
+        {"token": "share-token"},
+    )
     expect(page).not_to_have_url(re.compile(r"invite="))
     page.get_by_role("button", name="Invite members").click()
     expect(page.locator("#invitation-link")).to_have_value(
-        re.compile(r"\?invite=share-token#home$")
+        re.compile(r"#invite=share-token$")
     )
     link = page.locator("#invitation-link").input_value()
     page.get_by_role("link", name="Home", exact=True).click()

@@ -31,7 +31,16 @@ def get_user_preview():
 
 
 @router.post("", response_model=UserPublic, status_code=201)
-async def create_account(payload: Registration, service=Depends(get_account_service)):
+async def create_account(
+    payload: Registration,
+    request: Request,
+    service=Depends(get_account_service),
+):
+    settings = request.app.state.settings
+    request.app.state.abuse_limiter.registration(
+        request.client.host if request.client else "unknown",
+        settings.AUTH_REGISTER_IP_LIMIT,
+    )
     user = await service.create(str(payload.email), payload.password.get_secret_value())
     return public_user(user)
 

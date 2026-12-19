@@ -42,6 +42,7 @@ def test_board_creator_invites_user_who_joins(api, account):
     token = invitation.json()["token"]
     assert token
     assert invitation.json()["boardID"] == board_id
+    invitation_id = invitation.json()["id"]
 
     # Verify the database stores a hash, not the raw token.
     token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
@@ -54,9 +55,38 @@ def test_board_creator_invites_user_who_joins(api, account):
     assert stored["boardID"] == ObjectId(board_id)
     assert stored["revoked"] is False
 
+    listed = http.get(
+        f"/api/v1/boards/{board_id}/invitations", headers=account["headers"]
+    )
+    assert listed.status_code == 200
+    metadata = listed.json()[0]
+    assert metadata["id"] == invitation_id
+    assert "token" not in metadata and "token_hash" not in metadata
+
+    # Revoke this link and verify that another fresh invitation can still be used.
+    revoked = http.delete(
+        f"/api/v1/boards/{board_id}/invitations/{invitation_id}",
+        headers=account["headers"],
+    )
+    assert revoked.status_code == 200
+    assert revoked.json()["revoked"] is True
+    denied = http.post(
+        "/api/v1/boards/invitations/accept",
+        json={"token": token},
+        headers=invited_user["headers"],
+    )
+    assert denied.status_code == 404
+
+    invitation = http.post(
+        f"/api/v1/boards/{board_id}/invitations", headers=account["headers"]
+    )
+    assert invitation.status_code == 201
+    token = invitation.json()["token"]
+
     # The invited user accepts the invitation.
     accepted = http.post(
-        f"/api/v1/boards/invitations/{token}/accept",
+        "/api/v1/boards/invitations/accept",
+        json={"token": token},
         headers=invited_user["headers"],
     )
     assert accepted.status_code == 200, accepted.text
@@ -115,6 +145,13 @@ def test_non_owner_cannot_generate_invitation(api, account):
     )
     assert invitations == 0
 
+    assert (
+        http.get(
+            f"/api/v1/boards/{board_id}/invitations", headers=other["headers"]
+        ).status_code
+        == 403
+    )
+
 
 @pytest.mark.unhappy_path
 def test_invalid_and_expired_invitations_are_rejected(api, account):
@@ -138,11 +175,19 @@ def test_invalid_and_expired_invitations_are_rejected(api, account):
 
     # An invented token must not allow someone to join.
     invalid = http.post(
-        "/api/v1/boards/invitations/not-a-real-token/accept",
+        "/api/v1/boards/invitations/accept",
+        json={"token": "not-a-real-token"},
         headers=invited_user["headers"],
     )
     assert invalid.status_code == 404
     assert invalid.json()["error"]["code"] == "invitation_not_found"
+
+    oversized = http.post(
+        "/api/v1/boards/invitations/accept",
+        json={"token": "x" * 513},
+        headers=invited_user["headers"],
+    )
+    assert oversized.status_code == 422
 
     # Generate a legitimate invitation.
     invitation = http.post(
@@ -162,7 +207,8 @@ def test_invalid_and_expired_invitations_are_rejected(api, account):
     )
 
     expired = http.post(
-        f"/api/v1/boards/invitations/{token}/accept",
+        "/api/v1/boards/invitations/accept",
+        json={"token": token},
         headers=invited_user["headers"],
     )
     assert expired.status_code == 404
@@ -206,7 +252,8 @@ def test_accepting_invitation_twice_does_not_duplicate_member(api, account):
     # Accept the same invitation twice.
     for _ in range(2):
         accepted = http.post(
-            f"/api/v1/boards/invitations/{token}/accept",
+            "/api/v1/boards/invitations/accept",
+            json={"token": token},
             headers=invited_user["headers"],
         )
         assert accepted.status_code == 200, accepted.text
@@ -253,6 +300,6 @@ def test_board_invitations_require_authentication(api, account):
     assert create_without_auth.status_code == 401
 
     accept_without_auth = http.post(
-        f"/api/v1/boards/invitations/{token}/accept",
+        "/api/v1/boards/invitations/accept", json={"token": token}
     )
     assert accept_without_auth.status_code == 401

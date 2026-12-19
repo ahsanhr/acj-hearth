@@ -9,7 +9,6 @@ from pymongo.errors import (
     WriteConcernError,
 )
 from pymongo.write_concern import WriteConcern
-from starlette.concurrency import run_in_threadpool
 
 from app.core.security import hash_password
 from app.models.message import tombstone_document
@@ -29,7 +28,7 @@ class AccountService:
             _id=ObjectId(),
             name=email.split("@", 1)[0],
             email=email,
-            password_hash=await run_in_threadpool(hash_password, password),
+            password_hash=await self.auth.password_work.run(hash_password, password),
             email_verified=False,
             disabled=False,
             auth_version=0,
@@ -58,7 +57,7 @@ class AccountService:
             exclude={"current_password", "new_password"},
         )
         if payload.new_password is not None:
-            changes["password_hash"] = await run_in_threadpool(
+            changes["password_hash"] = await self.auth.password_work.run(
                 hash_password,
                 payload.new_password.get_secret_value(),
             )

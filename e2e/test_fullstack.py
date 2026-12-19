@@ -53,7 +53,7 @@ def test_shared_board_task_messages_and_cookie_session(
 
     page.locator("#btn-invite").click()
     expect(page.locator("#invitation-link")).to_have_value(
-        re.compile(r"https://127\.0\.0\.1:[0-9]+/\?invite=.+#home"), timeout=10000
+        re.compile(r"https://127\.0\.0\.1:[0-9]+/#invite=.+"), timeout=10000
     )
     invite_url = page.locator("#invitation-link").input_value()
 

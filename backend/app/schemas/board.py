@@ -7,15 +7,22 @@ class BoardCreate(BaseModel):
     model_config = ConfigDict(
         arbitrary_types_allowed=True, extra="forbid", hide_input_in_errors=True
     )
-    boardName: str = Field(min_length=1, strict=True)
+    boardName: str = Field(min_length=1, max_length=128, strict=True)
     createdBy: PyObjectId
-    members: list[PyObjectId] = Field(default_factory=list)
+    members: list[PyObjectId] = Field(default_factory=list, max_length=1000)
+
+    @field_validator("boardName", mode="before")
+    @classmethod
+    def trim_board_name(cls, value):
+        return value.strip() if isinstance(value, str) else value
 
 
 class BoardUpdate(BaseModel):
     model_config = BoardCreate.model_config
-    boardName: str | None = Field(default=None, min_length=1, strict=True)
-    members: list[PyObjectId] | None = None
+    boardName: str | None = Field(
+        default=None, min_length=1, max_length=128, strict=True
+    )
+    members: list[PyObjectId] | None = Field(default=None, max_length=1000)
 
     @field_validator("boardName", "members", mode="before")
     @classmethod
@@ -23,6 +30,11 @@ class BoardUpdate(BaseModel):
         if value is None:
             raise ValueError("Board fields cannot be null")
         return value
+
+    @field_validator("boardName", mode="before")
+    @classmethod
+    def trim_board_name(cls, value):
+        return value.strip() if isinstance(value, str) else value
 
     @model_validator(mode="after")
     def require_changes(self):
