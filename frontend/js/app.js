@@ -345,6 +345,24 @@ function routeBoardId() {
 async function showRoute() {
   if (!user) return;
   const id = routeBoardId();
+  if (id && !boards.some((board) => board._id === id)) {
+    const currentUser = user;
+    const hash = window.location.hash;
+    const version = ++loadVersion;
+    boardsLoadVersion += 1;
+    let requested = null;
+    try {
+      requested = await api(`/boards/${encodeURIComponent(id)}`);
+    } catch (error) {
+      if (![400, 403, 404].includes(error.status)) throw error;
+    }
+    if (user !== currentUser || version !== loadVersion || hash !== window.location.hash) return;
+    if (requested?._id === id) {
+      boards.push(requested);
+      renderHome();
+      renderBoardSelect();
+    }
+  }
   await selectBoard(id);
   if (id && !activeBoard) {
     window.history.replaceState(null, '', '#home');
@@ -384,15 +402,6 @@ async function loadBoards(preferredId = routeBoardId()) {
   if (user !== currentUser || !user || version !== boardsLoadVersion) return;
   boards = page.items;
   boardsCursor = page.nextCursor;
-  if (preferredId && !boards.some((board) => board._id === preferredId)) {
-    try {
-      const preferred = await api(`/boards/${encodeURIComponent(preferredId)}`);
-      if (user !== currentUser || !user || version !== boardsLoadVersion) return;
-      if (preferred?._id === preferredId) boards.push(preferred);
-    } catch (error) {
-      if (![400, 403, 404].includes(error.status)) throw error;
-    }
-  }
   if (modal.open && !$('view-account').hidden) renderAccountBoards();
   renderHome();
   renderBoardSelect();
