@@ -1,6 +1,7 @@
 from bson import ObjectId
 from pymongo.errors import DuplicateKeyError
 
+from app.core import odm
 from app.core.database import db
 from app.schemas.todo_list import TodoListCreate, TodoListUpdate
 from app.services.auth import AuthError
@@ -34,7 +35,7 @@ async def create_todo_list(
             raise AuthError(403, "forbidden", "Create lists only for your own account.")
         if actor not in board["members"]:
             raise AuthError(403, "forbidden", "Board membership is required.")
-        await database.todo_lists.insert_one(dict(data), session=tx)
+        await odm.insert_one(database, "todo_lists", data, session=tx)
         return public_document(data)
 
     try:
@@ -51,12 +52,14 @@ async def get_board_todo_lists(board_id: str, *, identity, database=None):
     access = ResourceAccess(database)
     actor = await access.actor(identity, write=False)
     await access.board(board_id, actor, write=False)
-    return [
-        public_document(row)
-        async for row in database.todo_lists.find({"boardID": board_id})
-        .sort("_id", 1)
-        .limit(100)
-    ]
+    rows = await odm.find_many(
+        database,
+        "todo_lists",
+        {"boardID": board_id},
+        sort=[("_id", 1)],
+        limit=100,
+    )
+    return [public_document(row) for row in rows]
 
 
 async def update_todo_list(list_id, changes, *, identity, database=None):

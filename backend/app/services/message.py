@@ -6,6 +6,7 @@ import json
 from bson import ObjectId
 from pymongo import ReturnDocument
 
+from app.core import odm
 from app.core.database import db
 from app.core.security import utcnow
 from app.models.message import tombstone_document
@@ -38,7 +39,9 @@ async def create_message(list_id, changes, *, identity, database=None):
     async def create(tx):
         actor = await access.actor(identity, tx)
         await access.todo_list(list_id, actor, tx)
-        if payload.replyTo is not None and not await database.messages.find_one(
+        if payload.replyTo is not None and not await odm.find_one(
+            database,
+            "messages",
             {"_id": payload.replyTo, "listID": list_id},
             session=tx,
         ):
@@ -59,7 +62,7 @@ async def create_message(list_id, changes, *, identity, database=None):
             "deleted": False,
             **payload.model_dump(),
         }
-        await database.messages.insert_one(data, session=tx)
+        await odm.insert_one(database, "messages", data, session=tx)
         author = await database.users.find_one({"_id": actor}, {"name": 1}, session=tx)
         return public_message(data, author["name"])
 
@@ -74,7 +77,9 @@ async def update_message(message_id, changes, *, identity, database=None):
 
     async def update(tx):
         actor = await access.actor(identity, tx)
-        message = await database.messages.find_one({"_id": message_id}, session=tx)
+        message = await odm.find_one(
+            database, "messages", {"_id": message_id}, session=tx
+        )
         if message is None:
             raise AuthError(404, "message_not_found", "Message not found.")
         await access.todo_list(message["listID"], actor, tx)
@@ -107,7 +112,9 @@ async def delete_message(message_id, *, identity, database=None):
 
     async def delete(tx):
         actor = await access.actor(identity, tx)
-        message = await database.messages.find_one({"_id": message_id}, session=tx)
+        message = await odm.find_one(
+            database, "messages", {"_id": message_id}, session=tx
+        )
         if message is None:
             raise AuthError(404, "message_not_found", "Message not found.")
         await access.todo_list(message["listID"], actor, tx)
@@ -171,13 +178,12 @@ async def get_list_messages(list_id, *, identity, database=None, limit=50, curso
             {"createdAt": {"$gt": position.createdAt}},
             {"createdAt": position.createdAt, "_id": {"$gt": position.id}},
         ]
-    messages = (
-        await database.messages.find(query)
-        .sort(
-            [("createdAt", 1), ("_id", 1)],
-        )
-        .limit(limit + 1)
-        .to_list(length=limit + 1)
+    messages = await odm.find_many(
+        database,
+        "messages",
+        query,
+        sort=[("createdAt", 1), ("_id", 1)],
+        limit=limit + 1,
     )
     has_more = len(messages) > limit
     messages = messages[:limit]

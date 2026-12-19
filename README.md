@@ -31,7 +31,7 @@ acj-hearth/
 
 ## Running locally
 
-Requires Python 3.13+, [uv](https://docs.astral.sh/uv/), and **Caddy or nginx**.
+Requires Python 3.13, [uv](https://docs.astral.sh/uv/), and **Caddy or nginx**.
 For local MongoDB, also start Docker Desktop. Commands below assume macOS and
 start in the repository root. No npm install or frontend build is needed.
 

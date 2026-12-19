@@ -4,6 +4,7 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 from app.api.deps import current_identity
+from app.core import odm
 from app.core.security import utcnow
 from app.main import create_app
 from app.services import message
@@ -34,6 +35,26 @@ def message_service(monkeypatch):
     database.users.find_one.return_value = {"_id": actor, "name": "Alice"}
     access = Mock(actor=AsyncMock(return_value=actor), todo_list=AsyncMock())
     tx, identity = object(), object()
+
+    async def insert_one(database, collection, data, *, session=None):
+        return await getattr(database, collection).insert_one(data, session=session)
+
+    async def find_one(database, collection, query, *, session=None):
+        return await getattr(database, collection).find_one(query, session=session)
+
+    async def find_many(
+        database, collection, query, *, sort=None, limit=None, session=None
+    ):
+        cursor = getattr(database, collection).find(query, session=session)
+        if sort is not None:
+            cursor = cursor.sort(sort)
+        if limit is not None:
+            cursor = cursor.limit(limit)
+        return await cursor.to_list(length=limit)
+
+    monkeypatch.setattr(odm, "insert_one", AsyncMock(side_effect=insert_one))
+    monkeypatch.setattr(odm, "find_one", AsyncMock(side_effect=find_one))
+    monkeypatch.setattr(odm, "find_many", AsyncMock(side_effect=find_many))
 
     async def transaction(operation):
         return await operation(tx)

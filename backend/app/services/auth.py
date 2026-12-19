@@ -10,6 +10,7 @@ from pymongo.errors import DuplicateKeyError, PyMongoError
 from pymongo.read_concern import ReadConcern
 from pymongo.write_concern import WriteConcern
 
+from app.core import odm
 from app.core.abuse import PasswordWorkGate
 from app.core.security import (
     new_refresh_token,
@@ -97,7 +98,9 @@ class AuthService:
         )
 
     async def require_session(self, user_id, sid, tx):
-        session = await self.sessions.find_one(
+        session = await odm.find_one(
+            self.db,
+            "sessions",
             {"user_id": user_id, "session_id": sid, "expires_at": {"$gt": utcnow()}},
             session=tx,
         )
@@ -106,8 +109,8 @@ class AuthService:
         return session
 
     async def login(self, email: str, password: str):
-        user = await self.users.find_one(
-            {"email": email.strip().casefold(), "disabled": False}
+        user = await odm.find_one(
+            self.db, "users", {"email": email.strip().casefold(), "disabled": False}
         )
         valid_password = bool(user) and await self.password_work.run(
             verify_password, password, user.get("password_hash", "")
@@ -142,14 +145,14 @@ class AuthService:
                     {"user_id": user["_id"], "expires_at": {"$lte": utcnow()}},
                     session=tx,
                 )
-                await self.sessions.insert_one(dict(session), session=tx)
-                ordered = (
-                    await self.sessions.find(
-                        {"user_id": user["_id"]},
-                        session=tx,
-                    )
-                    .sort([("created_at", 1), ("session_id", 1)])
-                    .to_list(length=None)
+                await odm.insert_one(self.db, "sessions", dict(session), session=tx)
+                ordered = await odm.find_many(
+                    self.db,
+                    "sessions",
+                    {"user_id": user["_id"]},
+                    sort=[("created_at", 1), ("session_id", 1)],
+                    limit=6,
+                    session=tx,
                 )
                 if len(ordered) > 5:
                     await self.sessions.delete_many(
@@ -172,14 +175,16 @@ class AuthService:
 
     async def authenticate(self, claims):
         user_id = ObjectId(claims["sub"])
-        session = await self.sessions.find_one(
+        session = await odm.find_one(
+            self.db,
+            "sessions",
             {
                 "session_id": claims["sid"],
                 "user_id": user_id,
                 "expires_at": {"$gt": utcnow()},
-            }
+            },
         )
-        user = await self.users.find_one({"_id": user_id, "disabled": False})
+        user = await odm.find_one(self.db, "users", {"_id": user_id, "disabled": False})
         if not session or not user:
             raise unauthorized()
         return user, session
@@ -188,7 +193,9 @@ class AuthService:
         if not raw or len(raw) > 512:
             raise renewal_failed()
         old_hash = refresh_hash(raw)
-        found = await self.sessions.find_one({"refresh_token_hash": old_hash})
+        found = await odm.find_one(
+            self.db, "sessions", {"refresh_token_hash": old_hash}
+        )
         if not found:
             raise renewal_failed()
         for _ in range(5):
@@ -235,7 +242,7 @@ class AuthService:
         if not raw or len(raw) > 512:
             return
         hashed = refresh_hash(raw)
-        found = await self.sessions.find_one({"refresh_token_hash": hashed})
+        found = await odm.find_one(self.db, "sessions", {"refresh_token_hash": hashed})
         if not found:
             return
 
