@@ -29,7 +29,7 @@ const profile = createProfile({
   getBoardsCursor: () => boardsCursor,
   loadMoreBoards,
   onUserUpdated: (updated) => {
-    user = updated;
+    Object.assign(user, updated);
     $('navbar-user-display-name').textContent = user.name;
   },
   onCredentialsChanged: (updated) => {

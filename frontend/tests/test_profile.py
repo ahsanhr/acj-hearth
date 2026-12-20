@@ -180,3 +180,36 @@ def test_owner_can_disable_invitation_links_from_profile(frontend_page, api_stat
     assert api_state["boards"][0]["allowInviteLinks"] is False
     page.locator("#btn-account-back").click()
     expect(page.locator("#btn-invite")).to_be_hidden()
+
+
+def test_name_edit_does_not_cancel_an_inflight_board_refresh(frontend_page, api_state):
+    import json
+
+    page = frontend_page
+    sign_in(page)
+    pending = []
+    page.route("**/api/v1/boards/page", lambda route: pending.append(route))
+    page.locator("#btn-refresh").click()
+    page.locator("#navbar-user-display-name").click()
+    page.locator("#account-name").fill("Updated name")
+    save(page)
+    expect(page.locator("#account-status")).to_have_text("Account details saved.")
+    assert pending
+    pending[0].fulfill(
+        content_type="application/json",
+        body=json.dumps(
+            {
+                "items": [
+                    *api_state["boards"],
+                    {
+                        "_id": "board-2",
+                        "boardName": "Newly shared",
+                        "createdBy": "user-2",
+                    },
+                ],
+                "nextCursor": None,
+            }
+        ),
+    )
+    expect(page.locator("#account-boards > li")).to_have_count(2)
+    expect(page.locator("#account-user-display-name")).to_have_text("Updated name")
