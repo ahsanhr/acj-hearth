@@ -131,6 +131,7 @@ def test_only_owner_controls_links_and_disabling_permanently_revokes_existing_li
 ):
     http, db = api
     member = create_account(http, db, "member@example.com")
+    outsider = create_account(http, db, "outsider@example.com")
     board_id = make_board(http, account, [member["public"]["id"]])
     board = f"/api/v1/boards/{board_id}"
     link = http.post(board + "/invitations", headers=account["headers"])
@@ -161,7 +162,7 @@ def test_only_owner_controls_links_and_disabling_permanently_revokes_existing_li
     def accept(token):
         return http.post(
             "/api/v1/boards/invitations/accept",
-            headers=member["headers"],
+            headers=outsider["headers"],
             json={"token": token},
         )
 
@@ -174,6 +175,9 @@ def test_only_owner_controls_links_and_disabling_permanently_revokes_existing_li
         {"$set": {"revoked": False}},
     )
     assert accept(link.json()["token"]).status_code == 403
+    stored = call(http, db.boards.find_one, {"_id": ObjectId(board_id)})
+    assert outsider["user"]["_id"] not in stored["members"]
+    assert member["user"]["_id"] in stored["members"]
     call(
         http,
         db.board_invitations.update_one,
