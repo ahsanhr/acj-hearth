@@ -26,7 +26,9 @@ class AccountService:
     async def get_preferences(self, user):
         stored = await odm.find_one(self.db, "user_preferences", {"_id": user["_id"]})
         return {
-            "allow_board_adds": stored.get("allow_board_adds", True) if stored else True
+            "allow_board_adds": stored.get("allow_board_adds", False)
+            if stored
+            else False
         }
 
     async def update_preferences(self, user, sid, payload):
@@ -112,6 +114,16 @@ class AccountService:
             await self._cleanup(user["_id"], tx)
             await self.db.sessions.delete_many({"user_id": user["_id"]}, session=tx)
             await self.db.user_preferences.delete_one({"_id": user["_id"]}, session=tx)
+            await self.db.social_preferences.delete_one(
+                {"_id": user["_id"]}, session=tx
+            )
+            await self.db.friendships.delete_many(
+                {"$or": [{"leftID": user["_id"]}, {"rightID": user["_id"]}]}, session=tx
+            )
+            await self.db.direct_board_invitations.delete_many(
+                {"$or": [{"senderID": user["_id"]}, {"recipientID": user["_id"]}]},
+                session=tx,
+            )
             await self.users.delete_one({"_id": user["_id"]}, session=tx)
 
         await self.auth.transaction(remove)
@@ -158,6 +170,9 @@ class AccountService:
         await self.db.messages.delete_many({"listID": {"$in": list_ids}}, session=tx)
         await self.db.todo_lists.delete_many({"_id": {"$in": list_ids}}, session=tx)
         await self.db.board_invitations.delete_many(
+            {"boardID": {"$in": owned}}, session=tx
+        )
+        await self.db.direct_board_invitations.delete_many(
             {"boardID": {"$in": owned}}, session=tx
         )
         await self.db.board_preferences.delete_many({"_id": {"$in": owned}}, session=tx)

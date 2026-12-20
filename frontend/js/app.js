@@ -28,6 +28,7 @@ const profile = createProfile({
   getBoards: () => boards,
   getBoardsCursor: () => boardsCursor,
   loadMoreBoards,
+  onBoardJoined: (id) => loadBoards(id),
   onUserUpdated: (updated) => {
     Object.assign(user, updated);
     $('navbar-user-display-name').textContent = user.name;

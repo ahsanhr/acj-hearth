@@ -135,7 +135,7 @@ def test_profile_edits_preserve_identity_and_board_membership(
     uid = page.locator("#account-user-id").input_value()
     assert re.fullmatch(r"[0-9a-f]{24}", uid)
     preference = page.get_by_label("Allow other users to add me directly to boards")
-    expect(preference).to_be_checked()
+    expect(preference).not_to_be_checked()
     preference.uncheck()
     page.get_by_role("button", name="Save invitation preference").click()
     expect(page.locator("#account-status")).to_have_text(
@@ -180,3 +180,93 @@ def test_profile_edits_preserve_identity_and_board_membership(
     expect(
         board.get_by_label("Allow people to join using invitation links")
     ).not_to_be_checked()
+
+
+@pytest.mark.fullstack
+def test_friends_search_and_recipient_board_invitations(
+    browser, browser_context, fullstack_server
+):
+    owner = browser_context.new_page()
+    member_context = browser.new_context(ignore_https_errors=True)
+    member = member_context.new_page()
+    suffix = uuid4().hex[:10]
+    owner_name, member_name = f"Friend Owner {suffix}", f"Friend Member {suffix}"
+
+    def signup(page, name, email):
+        page.goto(fullstack_server)
+        page.get_by_role("button", name="sign up").click()
+        page.locator("#signup-name").fill(name)
+        page.locator("#signup-email").fill(email)
+        page.locator("#signup-password").fill("A sufficiently long Password9!")
+        page.locator("#form-signup button[type=submit]").click()
+        expect(page.locator("#workspace")).to_be_visible(timeout=10000)
+
+    try:
+        signup(owner, owner_name, f"friend-owner-{suffix}@example.com")
+        owner.locator("#board-name").fill("Social invitation board")
+        owner.locator("#form-board button[type=submit]").click()
+        expect(owner.locator("#board-heading")).to_contain_text(
+            "Social invitation board", timeout=10000
+        )
+        signup(member, member_name, f"friend-member-{suffix}@example.com")
+        member.locator("#navbar-user-display-name").click()
+        member_id = member.locator("#account-user-id").input_value()
+        owner.locator("#navbar-user-display-name").click()
+        owner_id = owner.locator("#account-user-id").input_value()
+        panel = owner.locator("#social-panel")
+        panel.get_by_label("Find people by exact name or user ID", exact=True).fill(
+            member_name
+        )
+        panel.get_by_role("button", name="Search people", exact=True).click()
+        expect(panel.locator(".people-search-results code")).to_have_text(
+            member_id, timeout=10000
+        )
+        panel.get_by_role("button", name="Add friend").click()
+        expect(owner.locator("#sent-friend-requests")).to_contain_text(
+            member_id, timeout=10000
+        )
+        member.get_by_role("button", name="Refresh friends and invitations").click()
+        member.locator("#friend-requests").get_by_role(
+            "button", name="Accept friend request"
+        ).click()
+        expect(member.locator("#friends-list")).to_contain_text(owner_id, timeout=10000)
+        owner.get_by_role("button", name="Refresh friends and invitations").click()
+        expect(owner.locator("#friends-list")).to_contain_text(member_id, timeout=10000)
+        settings = owner.locator("#account-boards > li").first
+        settings.locator("summary").click()
+        settings.get_by_label("Find someone to invite by exact name or user ID").fill(
+            member_name
+        )
+        settings.get_by_role("button", name="Search people", exact=True).click()
+        settings.get_by_role("button", name="Invite to board").click()
+        expect(owner.locator("#sent-board-invitations")).to_contain_text(
+            member_id, timeout=10000
+        )
+        member.get_by_role("button", name="Refresh friends and invitations").click()
+        expect(member.locator("#board-invitations")).to_contain_text(
+            "Social invitation board", timeout=10000
+        )
+        expect(member.locator("#account-boards > li")).to_have_count(0)
+        member.locator("#board-invitations").get_by_role(
+            "button", name="Accept board invitation"
+        ).click()
+        expect(member.locator("#modal-view")).not_to_be_visible(timeout=10000)
+        expect(member.locator("#board-heading")).to_contain_text(
+            "Social invitation board", timeout=10000
+        )
+        owner.on("dialog", lambda dialog: dialog.accept())
+        owner.locator("#friends-list").get_by_role(
+            "button", name="Remove friend"
+        ).click()
+        expect(owner.locator("#friends-list > li")).to_have_count(0, timeout=10000)
+        member.reload()
+        expect(member.locator("#board-heading")).to_contain_text(
+            "Social invitation board", timeout=10000
+        )
+        member.locator("#navbar-user-display-name").click()
+        expect(member.locator("#account-user-id")).to_have_value(member_id)
+        expect(member.locator("#account-boards")).to_contain_text(
+            "Social invitation board"
+        )
+    finally:
+        member_context.close()

@@ -27,6 +27,14 @@ def test_board_creation_deduplicates_members_and_scopes_reads(
     http, db = api
     other = create_account(http, db, "bob@example.com")
     uid, oid = account["user"]["_id"], other["user"]["_id"]
+    assert (
+        http.patch(
+            "/api/v1/users/me/preferences",
+            headers=other["headers"],
+            json={"allow_board_adds": True},
+        ).status_code
+        == 200
+    )
     members = [str(oid)] + ([str(uid), str(uid)] if include_owner else [])
     response = http.post(
         "/api/v1/boards/",

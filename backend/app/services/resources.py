@@ -54,12 +54,14 @@ async def require_board_additions(database, actor, members, existing=(), *, tx):
     additions = sorted(set(members) - {actor, *existing})
     if not additions:
         return
-    blocked = await database.user_preferences.find_one(
-        {"_id": {"$in": additions}, "allow_board_adds": False},
-        {"_id": 1},
+    allowed = await odm.find_many(
+        database,
+        "user_preferences",
+        {"_id": {"$in": additions}, "allow_board_adds": True},
+        limit=len(additions),
         session=tx,
     )
-    if blocked:
+    if set(additions) - {row["_id"] for row in allowed}:
         raise AuthError(
             422,
             "board_addition_blocked",

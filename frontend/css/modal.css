@@ -76,10 +76,20 @@
 .profile-invitations li { margin: 0.75rem 0; font: 0.9rem/1.5 system-ui, sans-serif; }
 .profile-invitations .pill-btn { margin-left: 0.5rem; }
 #account-status:empty, #auth-status:empty, #account-preferences-status:empty { display: none; }
-#modal-view:has(#view-account:not([hidden])) {
+#modal-view[open]:has(#view-account:not([hidden])) {
+  display: block;
   box-sizing: border-box;
   width: min(92vw, 640px);
   max-width: 92vw;
   padding: 1.5rem;
 }
 #view-account h1 { font-size: clamp(2.5rem, 8vw, 4rem); overflow-wrap: anywhere; }
+
+#social-panel { border-top: 1px solid #b7ad9d; padding-top: 1rem; }
+#social-panel ul, .people-search-results { list-style: none; padding: 0; }
+#social-panel li, .people-search-results li { padding: 0.75rem 0; border-top: 1px solid #b7ad9d; }
+#social-panel code, .people-search-results code { font: 0.75rem monospace; overflow-wrap: anywhere; }
+#social-panel details { margin: 1rem 0; }
+#social-panel summary { font-size: 1.6rem; cursor: pointer; }
+#social-panel .pill-btn, .people-search-results .pill-btn { margin: 0.25rem; }
+#social-panel p:empty { display: none; }

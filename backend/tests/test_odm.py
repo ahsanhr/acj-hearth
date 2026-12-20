@@ -167,7 +167,7 @@ def test_initialize_odm_uses_skip_indexes_majority_and_release(monkeypatch):
     init.assert_awaited_once()
     assert init.await_args.kwargs["skip_indexes"] is True
     bound_models = init.await_args.kwargs["document_models"]
-    assert len(bound_models) == 9
+    assert len(bound_models) == 12
     assert all("_class_id" not in model.model_fields for model in bound_models)
     binding = odm._registry[odm._key(database)]
     assert all(
@@ -178,3 +178,36 @@ def test_initialize_odm_uses_skip_indexes_majority_and_release(monkeypatch):
     odm.release_odm(database)
     with pytest.raises(RuntimeError, match="not initialized"):
         asyncio.run(odm.find_one(database, "users", {}))
+
+
+def test_social_models_reject_self_relationships_and_unordered_pairs():
+    from datetime import UTC, datetime, timedelta
+
+    documents = make_document_family("social_validation")
+    _bind_for_model_validation(documents)
+    left, right = sorted((ObjectId(), ObjectId()))
+    now = datetime.now(UTC)
+    fields = {
+        "leftID": left,
+        "rightID": right,
+        "requestedBy": left,
+        "status": "pending",
+        "createdAt": now,
+        "updatedAt": now,
+        "expiresAt": now + timedelta(days=1),
+    }
+    assert documents["friendships"](**fields).leftID == left
+    with pytest.raises(ValueError):
+        documents["friendships"](**{**fields, "leftID": right, "rightID": left})
+    with pytest.raises(ValueError):
+        documents["friendships"](**{**fields, "expiresAt": None})
+    with pytest.raises(ValueError):
+        documents["direct_board_invitations"](
+            boardID=ObjectId(),
+            senderID=left,
+            recipientID=left,
+            status="pending",
+            createdAt=now,
+            updatedAt=now,
+            expiresAt=now + timedelta(days=1),
+        )

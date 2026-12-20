@@ -139,11 +139,13 @@
                     <input id="account-allow-board-adds" type="checkbox" disabled />
                     Allow other users to add me directly to boards
                 </label>
-                <p class="profile-help">Turn this off to prevent unwanted additions, including by strangers. You can still choose to join a board using an invitation link. Your existing boards stay the same.</p>
+                <p class="profile-help">Off by default. If enabled, people who know your ID can add you without asking, including strangers. When off, you can join by accepting a board invitation or choosing an invitation link. Existing boards stay the same.</p>
                 <p id="account-preferences-status" role="status" aria-live="polite"></p>
                 <button class="pill-btn" id="btn-save-preferences" type="submit" disabled>Save invitation preference</button>
                 <button class="pill-btn" id="btn-retry-preferences" type="button" hidden>Retry loading preference</button>
             </form>
+            <h2>Friends and invitation inbox</h2>
+            <div id="social-panel"></div>
             <h2>Your boards</h2>
             <ul id="account-boards" class="profile-boards"></ul>
             <p id="account-boards-empty" hidden>You’re not part of any boards yet.</p>

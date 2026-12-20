@@ -11,25 +11,31 @@ from app.services.user import AccountService
 from bson import ObjectId
 
 
-def test_direct_addition_guard_skips_owner_and_existing_members_and_forwards_session():
+def test_direct_addition_guard_requires_explicit_opt_in_and_forwards_session(
+    monkeypatch,
+):
     owner, existing, newcomer = ObjectId(), ObjectId(), ObjectId()
     tx = object()
-    database = SimpleNamespace(
-        user_preferences=SimpleNamespace(find_one=AsyncMock(return_value=None))
-    )
+    database = object()
+    allowed = AsyncMock(return_value=[{"_id": newcomer}])
+    monkeypatch.setattr("app.services.resources.odm.find_many", allowed)
     asyncio.run(
         require_board_additions(database, owner, [owner, existing], [existing], tx=tx)
     )
-    database.user_preferences.find_one.assert_not_awaited()
+    allowed.assert_not_awaited()
     asyncio.run(
         require_board_additions(
             database, owner, [owner, existing, newcomer], [existing], tx=tx
         )
     )
-    database.user_preferences.find_one.assert_awaited_once_with(
-        {"_id": {"$in": [newcomer]}, "allow_board_adds": False}, {"_id": 1}, session=tx
+    allowed.assert_awaited_once_with(
+        database,
+        "user_preferences",
+        {"_id": {"$in": [newcomer]}, "allow_board_adds": True},
+        limit=1,
+        session=tx,
     )
-    database.user_preferences.find_one.return_value = {"_id": newcomer}
+    allowed.return_value = []
     with pytest.raises(AuthError) as error:
         asyncio.run(require_board_additions(database, owner, [newcomer], tx=tx))
     assert error.value.code == "board_addition_blocked"

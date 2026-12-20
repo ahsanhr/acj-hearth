@@ -114,6 +114,14 @@ def test_non_owner_cannot_generate_invitation(api, account):
     http, db = api
 
     other = create_account(http, db, "other@example.com")
+    assert (
+        http.patch(
+            "/api/v1/users/me/preferences",
+            headers=other["headers"],
+            json={"allow_board_adds": True},
+        ).status_code
+        == 200
+    )
     owner_id = str(account["user"]["_id"])
 
     response = http.post(

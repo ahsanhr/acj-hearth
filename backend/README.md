@@ -55,6 +55,10 @@ aggregation continue to use PyMongo directly with the same transaction. Mocked
 tests replace these IO boundaries; real MongoDB integration and full-stack HTTPS
 tests verify the actual ODM behavior, transaction rollback, and database isolation.
 
+Migration v2 installs the social discovery, friendship, and invitation inbox indexes.
+See [social behavior, assumptions, gaps, and API](SOCIAL.md) for the full
+friend and direct-invitation flows.
+
 Login attempts are limited to 20/minute per normalized email and 100/minute per
 client IP; registration is limited to 10/minute per IP. The IP is taken only
 from the direct connection (`request.client.host`), so forwarded headers must be
@@ -109,7 +113,7 @@ Paths start with `/api/v1`. Interactive documentation is available at `/docs`.
 - The profile supports account edits, displays the permanent ID, and pages through
   all owned/shared boards. Email/password edits sign out all sessions; name edits
   keep the current session. Every account edit requires the current password.
-- `allow_board_adds` defaults to true. When false, other accounts cannot add the
+- `allow_board_adds` defaults to false and requires explicit opt-in. When false, other accounts cannot add the
   user during board creation or membership updates. Existing memberships remain;
   accepting an invitation link is still the user's explicit choice. There is no
   friends list, so this applies to all other accounts, including strangers.

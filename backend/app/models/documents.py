@@ -1,7 +1,7 @@
 """Blueprint schemas used to build database-scoped Beanie Document families."""
 
 from datetime import date, datetime
-from typing import Any
+from typing import Any, Literal
 
 from beanie import Document, PydanticObjectId
 from pydantic import ConfigDict, Field, create_model, field_validator, model_validator
@@ -36,11 +36,56 @@ class InvitationRecord(Document):
 
 
 class UserPreferencesRecord(Document):
-    allow_board_adds: bool = Field(default=True, strict=True)
+    allow_board_adds: bool = Field(default=False, strict=True)
+
+
+class SocialPreferencesRecord(Document):
+    discoverable: bool = Field(default=True, strict=True)
+    allow_friend_requests: bool = Field(default=True, strict=True)
+    board_invites: Literal["friends", "anyone", "nobody"] = "friends"
 
 
 class BoardPreferencesRecord(Document):
     allowInviteLinks: bool = Field(default=True, strict=True)
+
+
+class FriendshipRecord(Document):
+    leftID: PydanticObjectId
+    rightID: PydanticObjectId
+    requestedBy: PydanticObjectId
+    status: Literal["pending", "accepted", "declined", "cancelled", "removed"]
+    createdAt: datetime
+    updatedAt: datetime
+    expiresAt: datetime | None = None
+
+    @model_validator(mode="after")
+    def canonical_pair(self):
+        if self.leftID >= self.rightID or self.requestedBy not in {
+            self.leftID,
+            self.rightID,
+        }:
+            raise ValueError(
+                "A friendship requires a sorted, distinct participant pair"
+            )
+        if self.status == "pending" and self.expiresAt is None:
+            raise ValueError("Pending friend requests require an expiry")
+        return self
+
+
+class DirectInvitationRecord(Document):
+    boardID: PydanticObjectId
+    senderID: PydanticObjectId
+    recipientID: PydanticObjectId
+    status: Literal["pending", "accepted", "declined", "cancelled"]
+    createdAt: datetime
+    updatedAt: datetime
+    expiresAt: datetime
+
+    @model_validator(mode="after")
+    def distinct_participants(self):
+        if self.senderID == self.recipientID:
+            raise ValueError("Board invitations require distinct sender and recipient")
+        return self
 
 
 _DTO_BLUEPRINTS = {
@@ -53,6 +98,9 @@ _DTO_BLUEPRINTS = {
     "board_invitations": InvitationRecord,
     "user_preferences": UserPreferencesRecord,
     "board_preferences": BoardPreferencesRecord,
+    "social_preferences": SocialPreferencesRecord,
+    "friendships": FriendshipRecord,
+    "direct_board_invitations": DirectInvitationRecord,
 }
 _DOC_CONFIG = ConfigDict(
     arbitrary_types_allowed=True,

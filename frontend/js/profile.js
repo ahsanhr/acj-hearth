@@ -1,4 +1,5 @@
 import { api } from './api.js';
+import { createSocialPanel } from './social.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -18,12 +19,13 @@ function button(text, action) {
 
 export function createProfile({
   getUser, getBoards, getBoardsCursor, loadMoreBoards,
-  onUserUpdated, onCredentialsChanged, onBoardUpdated, openBoard,
+  onUserUpdated, onCredentialsChanged, onBoardUpdated, onBoardJoined, openBoard,
 }) {
   let version = 0;
   let preferencesLoaded = false;
   const modal = $('modal-view');
   const account = $('view-account');
+  const social = createSocialPanel({ getUser, onJoined: async (id) => { modal.close(); await onBoardJoined(id); } });
 
   function clearPasswords() {
     ['account-current-password', 'account-new-password', 'account-confirm-password'].forEach((id) => {
@@ -196,7 +198,7 @@ export function createProfile({
       linkStatus.textContent = invitations.length ? '' : 'No invitation links.';
     }));
     links.append(load, linkStatus, rows);
-    settings.append(links);
+    settings.append(links, node('h4', 'Invite a person'), social.inviteSection(board._id));
     item.append(settings);
     return item;
   }
@@ -223,11 +225,13 @@ export function createProfile({
     $('account-boards').replaceChildren();
     renderBoards();
     loadPreferences();
+    social.load();
   }
 
   modal.addEventListener('close', () => {
     version += 1;
     clearPasswords();
+    social.clear();
   });
 
   $('form-account').addEventListener('submit', (event) => {

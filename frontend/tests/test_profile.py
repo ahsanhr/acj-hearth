@@ -134,14 +134,14 @@ def test_personal_invitation_preference_saves_and_survives_reopening(
     page = frontend_page
     open_profile(page)
     preference = page.get_by_label("Allow other users to add me directly to boards")
-    expect(preference).to_be_checked()
-    preference.uncheck()
+    expect(preference).not_to_be_checked()
+    preference.check()
     page.get_by_role("button", name="Save invitation preference").click()
     expect(page.locator("#account-status")).to_have_text("Invitation preference saved.")
-    assert api_state["allow_board_adds"] is False
+    assert api_state["allow_board_adds"] is True
     page.locator("#btn-account-back").click()
     page.locator("#navbar-user-display-name").click()
-    expect(preference).not_to_be_checked()
+    expect(preference).to_be_checked()
 
 
 def test_preference_load_failure_cannot_overwrite_saved_choice(

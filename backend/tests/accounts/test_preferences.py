@@ -49,6 +49,17 @@ def test_personal_preference_blocks_direct_additions_but_preserves_choice(api, a
     http, db = api
     member = create_account(http, db, "member@example.com")
     uid = member["public"]["id"]
+    assert http.get(
+        "/api/v1/users/me/preferences", headers=member["headers"]
+    ).json() == {"allow_board_adds": False}
+    assert (
+        http.patch(
+            "/api/v1/users/me/preferences",
+            headers=member["headers"],
+            json={"allow_board_adds": True},
+        ).status_code
+        == 200
+    )
     existing = make_board(http, account, [uid])
     target = make_board(http, account)
     path = "/api/v1/users/me/preferences"
@@ -62,7 +73,7 @@ def test_personal_preference_blocks_direct_additions_but_preserves_choice(api, a
     assert response.json() == {"allow_board_adds": False}
     assert http.get(path, headers=member["headers"]).json() == response.json()
     assert http.get(path, headers=account["headers"]).json() == {
-        "allow_board_adds": True
+        "allow_board_adds": False
     }
     assert http.get(path).status_code == 401
     assert http.patch(path, json={"allow_board_adds": True}).status_code == 401
@@ -132,6 +143,14 @@ def test_only_owner_controls_links_and_disabling_permanently_revokes_existing_li
     http, db = api
     member = create_account(http, db, "member@example.com")
     outsider = create_account(http, db, "outsider@example.com")
+    assert (
+        http.patch(
+            "/api/v1/users/me/preferences",
+            headers=member["headers"],
+            json={"allow_board_adds": True},
+        ).status_code
+        == 200
+    )
     board_id = make_board(http, account, [member["public"]["id"]])
     board = f"/api/v1/boards/{board_id}"
     link = http.post(board + "/invitations", headers=account["headers"])

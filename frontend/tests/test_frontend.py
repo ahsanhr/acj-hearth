@@ -96,6 +96,14 @@ def mock_api(route, state):
         respond(status=204)
     elif path == "/users" and method == "POST":
         respond(state["user"], 201)
+    elif (
+        path.startswith("/friends")
+        or path.startswith("/board-invitations")
+        or path == "/users/search"
+        or path.endswith("/social-preferences")
+        or path.endswith("/direct-invitations")
+    ):
+        mock_social(route, state, path, method, body, respond, fail)
     elif path == "/users/me":
         if method == "PATCH":
             if state.get("fail_profile"):
@@ -111,7 +119,7 @@ def mock_api(route, state):
             return
         if method == "PATCH":
             state["allow_board_adds"] = body["allow_board_adds"]
-        respond({"allow_board_adds": state.get("allow_board_adds", True)})
+        respond({"allow_board_adds": state.get("allow_board_adds", False)})
     elif not request.headers.get("authorization"):
         fail("Authentication required.")
     elif path == "/boards/":
@@ -329,6 +337,140 @@ def mock_api(route, state):
         respond({"boardID": "board-1"})
     else:
         fail(f"Unexpected API request: {method} {path}", 404)
+
+
+def mock_social(route, state, path, method, body, respond, fail):
+    actor = state["user"]["id"]
+    people = {person["id"]: person for person in state.get("social_people", [])}
+    people[actor] = {key: state["user"][key] for key in ("id", "name")}
+    friendships = state.setdefault("friendships", [])
+    invitations = state.setdefault("direct_invitations", [])
+    query = parse_qs(urlparse(route.request.url).query)
+    if path.endswith("/social-preferences"):
+        prefs = state.setdefault(
+            "social_preferences",
+            {
+                "discoverable": True,
+                "allow_friend_requests": True,
+                "board_invites": "friends",
+            },
+        )
+        if method == "PATCH":
+            prefs.update(body)
+        respond(prefs)
+    elif path == "/users/search":
+        term = query["q"][0].casefold()
+        rows = []
+        for person in people.values():
+            if person["id"] == actor or (
+                term != person["name"].casefold() and term != person["id"]
+            ):
+                continue
+            relationship = "none"
+            for row in friendships:
+                if {row["senderID"], row["recipientID"]} == {actor, person["id"]}:
+                    if row["status"] == "accepted":
+                        relationship = "friend"
+                    elif row["status"] == "pending":
+                        relationship = (
+                            "outgoing" if row["senderID"] == actor else "incoming"
+                        )
+            rows.append({**person, "relationship": relationship})
+        respond({"items": rows, "nextCursor": None})
+    elif path == "/friends":
+        view = query.get("view", ["friends"])[0]
+        rows = []
+        for row in friendships:
+            if actor not in (row["senderID"], row["recipientID"]):
+                continue
+            if view == "friends" and row["status"] != "accepted":
+                continue
+            if view != "friends" and (
+                row["status"] != "pending"
+                or (row["senderID"] == actor) != (view == "outgoing")
+            ):
+                continue
+            other = row["recipientID"] if row["senderID"] == actor else row["senderID"]
+            rows.append(
+                {"id": row["id"], "person": people[other], "status": row["status"]}
+            )
+        respond({"items": rows, "nextCursor": None})
+    elif path == "/friends/requests":
+        row = {
+            "id": f"friend-{len(friendships) + 1}",
+            "senderID": actor,
+            "recipientID": body["user_id"],
+            "status": "pending",
+        }
+        friendships.append(row)
+        respond({"id": row["id"], "status": row["status"]}, 201)
+    elif path.startswith("/friends/requests/"):
+        row = next(row for row in friendships if row["id"] == path.split("/")[-2])
+        row["status"] = {
+            "accept": "accepted",
+            "decline": "declined",
+            "cancel": "cancelled",
+        }[path.split("/")[-1]]
+        respond({"id": row["id"], "status": row["status"]})
+    elif path.startswith("/friends/") and method == "DELETE":
+        other = path.split("/")[-1]
+        for row in friendships:
+            if {row["senderID"], row["recipientID"]} == {actor, other}:
+                row["status"] = "removed"
+        respond({"status": "removed"})
+    elif path.endswith("/direct-invitations"):
+        row = {
+            "id": f"direct-{len(invitations) + 1}",
+            "boardID": path.split("/")[2],
+            "senderID": actor,
+            "recipientID": body["user_id"],
+            "status": "pending",
+        }
+        invitations.append(row)
+        respond({"id": row["id"], "status": row["status"]}, 201)
+    elif path == "/board-invitations":
+        incoming = query.get("direction", ["incoming"])[0] == "incoming"
+        boards = {
+            row["_id"]: row
+            for row in [*state["boards"], *state.get("social_boards", [])]
+        }
+        rows = []
+        for row in invitations:
+            if (
+                row["status"] != "pending"
+                or row["recipientID" if incoming else "senderID"] != actor
+            ):
+                continue
+            rows.append(
+                {
+                    "id": row["id"],
+                    "boardID": row["boardID"],
+                    "boardName": boards[row["boardID"]]["boardName"],
+                    "person": people[
+                        row["senderID"] if incoming else row["recipientID"]
+                    ],
+                    "expiresAt": "2099-01-01T00:00:00Z",
+                }
+            )
+        respond({"items": rows, "nextCursor": None})
+    elif path.startswith("/board-invitations/"):
+        row = next(row for row in invitations if row["id"] == path.split("/")[-2])
+        action = path.split("/")[-1]
+        row["status"] = {
+            "accept": "accepted",
+            "decline": "declined",
+            "cancel": "cancelled",
+        }[action]
+        if action == "accept":
+            board = next(
+                row2
+                for row2 in state.get("social_boards", [])
+                if row2["_id"] == row["boardID"]
+            )
+            state["boards"].append(board)
+        respond({"id": row["id"], "status": row["status"], "boardID": row["boardID"]})
+    else:
+        fail("Unexpected social request", 404)
 
 
 @pytest.fixture

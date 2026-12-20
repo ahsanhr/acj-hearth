@@ -111,6 +111,14 @@ def test_only_board_owner_manages_retained_ownerless_lists(api, account_graph):
         == counter + 1
     )
     member = create_account(http, db, "member@example.com")
+    assert (
+        http.patch(
+            "/api/v1/users/me/preferences",
+            headers=member["headers"],
+            json={"allow_board_adds": True},
+        ).status_code
+        == 200
+    )
     call(
         http,
         update_board,
