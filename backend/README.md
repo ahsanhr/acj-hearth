@@ -41,7 +41,7 @@ after abrupt process death, its lease expires and another migration run can take
 over.
 
 Beanie 2.2.0 provides validated document inserts and ordinary reads for accounts,
-sessions, boards, invitations, lists, tasks, and messages. Its supported Python
+sessions, boards, invitations, lists, tasks, messages, and privacy preferences. Its supported Python
 range currently limits this project to Python 3.13. Each database receives its
 own Document classes during application startup; shutdown releases that binding.
 Beanie does not create indexes at startup: the explicit migrations own schema
@@ -80,6 +80,9 @@ Paths start with `/api/v1`. Interactive documentation is available at `/docs`.
 | DELETE | `/auth/sessions` | Bearer JWT; closes all own sessions |
 | GET | `/users/me` | Bearer JWT |
 | PATCH | `/users/me` | Bearer JWT; `current_password` plus `name`, `email`, and/or `new_password` |
+| GET / PATCH | `/users/me/preferences` | Bearer JWT; PATCH accepts strict boolean `allow_board_adds` |
+| GET | `/boards/{board_id}/settings` | Board owner; reads `allowInviteLinks` |
+| PATCH | `/boards/{board_id}` | Board owner; `boardName`, `members`, and/or strict boolean `allowInviteLinks` |
 | POST | `/users/me/disable` | Bearer JWT; disables account and closes all sessions |
 | DELETE | `/users/me` | Bearer JWT; JSON `current_password`; deletes account and related data |
 | PATCH | `/lists/{list_id}` | Bearer JWT; list/board owner; JSON `title` and/or `position: {x, y}` |
@@ -91,6 +94,9 @@ Paths start with `/api/v1`. Interactive documentation is available at `/docs`.
 - Creation returns **201** with `id`, `name`, `email`, `email_verified`; GET/PATCH
   return the same public fields with **200**. Creation does not log in or verify
   email. The initial name is the normalized email local part; duplicates return **409**.
+- The account's MongoDB `_id`, exposed as `id`, is the permanent identity used by
+  sessions, board memberships, list ownership, and message authorship. Account edits
+  cannot change it. Deleting and creating a new account creates a new identity.
 - Passwords require **15–128 characters**, an ASCII digit, and Unicode punctuation
   or a symbol. Spaces are preserved. Names are trimmed, nonunique, 1–128 characters.
 - PATCH rejects null/unknown fields and empty updates. Actual email changes reset
@@ -100,6 +106,18 @@ Paths start with `/api/v1`. Interactive documentation is available at `/docs`.
   boards survive with membership removed, departing-owned lists made ownerless,
   and departing-authored messages anonymized. Other users' tasks/replies remain.
   Reusing a deleted email creates a new identity without inherited relationships.
+- The profile supports account edits, displays the permanent ID, and pages through
+  all owned/shared boards. Email/password edits sign out all sessions; name edits
+  keep the current session. Every account edit requires the current password.
+- `allow_board_adds` defaults to true. When false, other accounts cannot add the
+  user during board creation or membership updates. Existing memberships remain;
+  accepting an invitation link is still the user's explicit choice. There is no
+  friends list, so this applies to all other accounts, including strangers.
+- Owners can rename boards, manage/revoke invitation links, and disable link-based
+  joining. Disabling links atomically revokes all existing links; re-enabling does
+  not restore them. Owners must create fresh links. Preferences live in separate
+  `user_preferences` and `board_preferences` collections keyed by immutable IDs;
+  no account/board backfill is required. Account deletion removes those preferences.
 - Board/list/task APIs require bearer authentication and membership; list/task
   management requires list or board ownership. Some board/list operations
   exist only as internal services. `/auth/register` and `/auth/password` are retired.

@@ -66,6 +66,7 @@
     <dialog id="modal-view">
         <div class="pin pin-red"></div>
         <p id="auth-error" class="error" role="alert" hidden></p>
+        <p id="auth-status" role="status" aria-live="polite"></p>
         <section id="view-welcome">
             <h1>Welcome to Hearth!</h1>
             <h2>hearth is a shared productivity made fun and simple!</h2>
@@ -112,11 +113,43 @@
         </section>
         <section id="view-account" hidden>
             <h1 id="account-user-display-name"></h1>
-            <h2>Boards</h2>
-            <ul id="account-boards"></ul>
+            <p id="account-status" role="status" aria-live="polite"></p>
+            <label class="profile-id" for="account-user-id">Your permanent user ID
+                <input id="account-user-id" readonly />
+            </label>
+            <p class="profile-help">Your ID stays the same when you change your name, email, or password.</p>
+            <h2>Account details</h2>
+            <form id="form-account" class="profile-form">
+                <label for="account-name">Display name</label>
+                <input id="account-name" required maxlength="128" autocomplete="name" />
+                <label for="account-email">Email</label>
+                <input id="account-email" type="email" required autocomplete="email" />
+                <label for="account-new-password">New password (optional)</label>
+                <input id="account-new-password" type="password" minlength="15" maxlength="128" autocomplete="new-password" />
+                <p class="profile-help">Use 15–128 characters, including a digit and a symbol. Changing your email or password signs you out of all sessions.</p>
+                <label for="account-confirm-password">Confirm new password</label>
+                <input id="account-confirm-password" type="password" maxlength="128" autocomplete="new-password" />
+                <label for="account-current-password">Current password to save changes</label>
+                <input id="account-current-password" type="password" required maxlength="4096" autocomplete="current-password" />
+                <button class="pill-btn" type="submit">Save account details</button>
+            </form>
+            <h2>Board invitations</h2>
+            <form id="form-account-preferences" class="profile-form">
+                <label class="profile-checkbox" for="account-allow-board-adds">
+                    <input id="account-allow-board-adds" type="checkbox" disabled />
+                    Allow other users to add me directly to boards
+                </label>
+                <p class="profile-help">Turn this off to prevent unwanted additions, including by strangers. You can still choose to join a board using an invitation link. Your existing boards stay the same.</p>
+                <p id="account-preferences-status" role="status" aria-live="polite"></p>
+                <button class="pill-btn" id="btn-save-preferences" type="submit" disabled>Save invitation preference</button>
+                <button class="pill-btn" id="btn-retry-preferences" type="button" hidden>Retry loading preference</button>
+            </form>
+            <h2>Your boards</h2>
+            <ul id="account-boards" class="profile-boards"></ul>
             <p id="account-boards-empty" hidden>You’re not part of any boards yet.</p>
+            <button type="button" id="btn-account-load-boards" class="pill-btn" hidden>Load more boards</button>
             <div class="button-row">
-                <button type="button" id="btn-account-back" class="pill-btn" autofocus>Back</button>
+                <button type="button" id="btn-account-back" class="pill-btn">Back</button>
             </div>
         </section>
     </dialog>

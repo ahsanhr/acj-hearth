@@ -10,6 +10,7 @@ from bson import ObjectId
 from pydantic import ValidationError
 from pymongo import ReturnDocument
 
+from app.core import odm
 from app.models.base import object_id
 from app.services.auth import AuthError, AuthService, unauthorized
 
@@ -47,6 +48,31 @@ def require_list_manager(board, todo_list, actor):
         raise AuthError(
             403, "forbidden", "Only the list or board owner can manage this list."
         )
+
+
+async def require_board_additions(database, actor, members, existing=(), *, tx):
+    additions = sorted(set(members) - {actor, *existing})
+    if not additions:
+        return
+    blocked = await database.user_preferences.find_one(
+        {"_id": {"$in": additions}, "allow_board_adds": False},
+        {"_id": 1},
+        session=tx,
+    )
+    if blocked:
+        raise AuthError(
+            422,
+            "board_addition_blocked",
+            "A user does not allow direct board additions. Share an invitation "
+            "link for them to accept instead.",
+        )
+
+
+async def invitation_links_enabled(database, board_id, *, tx=None):
+    preferences = await odm.find_one(
+        database, "board_preferences", {"_id": board_id}, session=tx
+    )
+    return preferences.get("allowInviteLinks", True) if preferences else True
 
 
 class ResourceAccess:

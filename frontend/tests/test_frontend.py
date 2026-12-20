@@ -98,8 +98,20 @@ def mock_api(route, state):
         respond(state["user"], 201)
     elif path == "/users/me":
         if method == "PATCH":
-            state["user"]["name"] = body["name"]
+            if state.get("fail_profile"):
+                fail("Current password is incorrect.", 400)
+                return
+            state["user"].update(
+                {key: body[key] for key in ("name", "email") if key in body}
+            )
         respond(state["user"])
+    elif path == "/users/me/preferences":
+        if state.get("fail_preferences"):
+            fail("Preference unavailable.", 503)
+            return
+        if method == "PATCH":
+            state["allow_board_adds"] = body["allow_board_adds"]
+        respond({"allow_board_adds": state.get("allow_board_adds", True)})
     elif not request.headers.get("authorization"):
         fail("Authentication required.")
     elif path == "/boards/":
@@ -121,12 +133,18 @@ def mock_api(route, state):
                 "nextCursor": page[-1]["_id"] if len(all_boards) > 100 else None,
             }
         )
-    elif path.startswith("/boards/") and method == "GET" and len(path.split("/")) == 3:
+    elif (
+        path.startswith("/boards/")
+        and method in {"GET", "PATCH"}
+        and len(path.split("/")) == 3
+    ):
         board_id = path.split("/")[2]
         board = next((row for row in state["boards"] if row["_id"] == board_id), None)
         if board is None:
             fail("Board not found.", 404)
         else:
+            if method == "PATCH":
+                board.update(body)
             respond(board)
     elif path.endswith("/snapshot"):
         if state["expire_tasks"] and request.headers.get("authorization") != (
@@ -173,6 +191,10 @@ def mock_api(route, state):
                 ),
             }
         )
+    elif path.startswith("/boards/") and path.endswith("/settings"):
+        board_id = path.split("/")[2]
+        board = next(row for row in state["boards"] if row["_id"] == board_id)
+        respond({"allowInviteLinks": board.get("allowInviteLinks", True)})
     elif path.endswith("/lists/"):
         board_id = path.split("/")[2]
         if method == "POST":
@@ -295,6 +317,14 @@ def mock_api(route, state):
             {"id": "invitation-1", "token": "share-token", "expiresAt": "2026-12-01"},
             201,
         )
+    elif path.endswith("/invitations") and method == "GET":
+        respond(state.get("invitations", []))
+    elif "/invitations/" in path and method == "DELETE":
+        invitation = next(
+            row for row in state["invitations"] if row["id"] == path.split("/")[-1]
+        )
+        invitation["revoked"] = True
+        respond({"id": invitation["id"], "revoked": True})
     elif path == "/boards/invitations/accept":
         respond({"boardID": "board-1"})
     else:
@@ -367,7 +397,12 @@ def test_account_view_lists_owned_and_shared_boards(frontend_page, api_state):
     account = page.locator("#view-account")
     expect(account).to_be_visible()
     expect(account.get_by_role("heading", name="Alex", exact=True)).to_be_visible()
-    expect(account.get_by_role("listitem")).to_have_text(["Family", "Shared chores"])
+    expect(account.locator("#account-boards > li h3")).to_have_text(
+        ["Family", "Shared chores"]
+    )
+    expect(account.locator("#account-boards > li > p")).to_have_text(
+        ["Owner", "Member"]
+    )
     account.get_by_role("button", name="Back", exact=True).click()
     expect(page.locator("#modal-view")).not_to_be_visible()
     expect(page.locator("#lists")).to_contain_text("My chores")

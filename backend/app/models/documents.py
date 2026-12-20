@@ -35,6 +35,14 @@ class InvitationRecord(Document):
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
 
 
+class UserPreferencesRecord(Document):
+    allow_board_adds: bool = Field(default=True, strict=True)
+
+
+class BoardPreferencesRecord(Document):
+    allowInviteLinks: bool = Field(default=True, strict=True)
+
+
 _DTO_BLUEPRINTS = {
     "users": UserModel,
     "boards": Board,
@@ -43,6 +51,8 @@ _DTO_BLUEPRINTS = {
     "messages": Message,
     "sessions": SessionRecord,
     "board_invitations": InvitationRecord,
+    "user_preferences": UserPreferencesRecord,
+    "board_preferences": BoardPreferencesRecord,
 }
 _DOC_CONFIG = ConfigDict(
     arbitrary_types_allowed=True,

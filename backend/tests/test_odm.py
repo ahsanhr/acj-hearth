@@ -167,7 +167,7 @@ def test_initialize_odm_uses_skip_indexes_majority_and_release(monkeypatch):
     init.assert_awaited_once()
     assert init.await_args.kwargs["skip_indexes"] is True
     bound_models = init.await_args.kwargs["document_models"]
-    assert len(bound_models) == 7
+    assert len(bound_models) == 9
     assert all("_class_id" not in model.model_fields for model in bound_models)
     binding = odm._registry[odm._key(database)]
     assert all(

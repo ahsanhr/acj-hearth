@@ -1,6 +1,7 @@
 import { api, clearSession, login, logout, refreshSession, register } from './api.js';
 import { enableNoteMovement, fitCanvas, placeNote } from './notes.js';
 import { renderMessages } from './messages.js';
+import { createProfile } from './profile.js';
 
 const initialUrl = new URL(window.location.href);
 let pendingInvitation = initialUrl.hash.startsWith('#invite=')
@@ -22,6 +23,33 @@ let boardsLoadVersion = 0;
 let listsCursor = null;
 let boardsCursor = null;
 const noteObserver = new ResizeObserver(() => fitCanvas($('lists')));
+const profile = createProfile({
+  getUser: () => user,
+  getBoards: () => boards,
+  getBoardsCursor: () => boardsCursor,
+  loadMoreBoards,
+  onUserUpdated: (updated) => {
+    user = updated;
+    $('navbar-user-display-name').textContent = user.name;
+  },
+  onCredentialsChanged: (updated) => {
+    showLogin();
+    $('login-email').value = updated.email;
+    $('auth-status').textContent = 'Account details saved. Sign in again with your updated credentials.';
+  },
+  onBoardUpdated: (updated) => {
+    boards = boards.map((board) => board._id === updated._id ? updated : board);
+    renderHome();
+    renderBoardSelect();
+    if (activeBoard?._id === updated._id) {
+      activeBoard = updated;
+      $('board-heading').textContent = `${updated.boardName} Hearth`;
+      $('btn-invite').hidden = updated.allowInviteLinks === false;
+    }
+    $('board-select').value = activeBoard?._id || '';
+  },
+  openBoard: (id) => run($('board-select'), () => navigate(id)),
+});
 
 function showError(error) {
   const target = $(modal.open ? 'auth-error' : 'app-error');
@@ -32,6 +60,7 @@ function showError(error) {
 function clearErrors() {
   $('auth-error').hidden = true;
   $('app-error').hidden = true;
+  $('auth-status').textContent = '';
 }
 
 function showSection(id) {
@@ -391,8 +420,7 @@ function renderHome() {
 }
 
 function renderAccountBoards() {
-  $('account-boards').replaceChildren(...boards.map((board) => element('li', board.boardName)));
-  $('account-boards-empty').hidden = boards.length > 0;
+  profile.renderBoards();
 }
 
 async function loadBoards(preferredId = routeBoardId()) {
@@ -419,7 +447,7 @@ function renderBoardSelect() {
   }));
 }
 
-$('btn-load-boards').addEventListener('click', (event) => run(event.currentTarget, async () => {
+async function loadMoreBoards() {
   if (!boardsCursor) return;
   const version = boardsLoadVersion;
   const page = await api(`/boards/page?cursor=${encodeURIComponent(boardsCursor)}`);
@@ -430,7 +458,8 @@ $('btn-load-boards').addEventListener('click', (event) => run(event.currentTarge
   renderHome();
   renderBoardSelect();
   if (modal.open && !$('view-account').hidden) renderAccountBoards();
-}));
+}
+$('btn-load-boards').addEventListener('click', (event) => run(event.currentTarget, loadMoreBoards));
 
 async function enterWorkspace() {
   user = await api('/users/me');
@@ -446,10 +475,10 @@ $('btn-login-back-welcome').addEventListener('click', () => showSection('view-we
 $('btn-signup-back-welcome').addEventListener('click', () => showSection('view-welcome'));
 
 $('navbar-user-display-name').addEventListener('click', () => {
-  $('account-user-display-name').textContent = user.name;
-  renderAccountBoards();
+  profile.show();
   showSection('view-account');
   modal.showModal();
+  modal.scrollTop = 0;
 });
 $('btn-account-back').addEventListener('click', () => modal.close());
 

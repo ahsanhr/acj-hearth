@@ -8,7 +8,7 @@ from app.core import odm
 from app.core.database import db
 from app.core.security import utcnow
 from app.services.auth import AuthError
-from app.services.resources import ResourceAccess, parse_id
+from app.services.resources import ResourceAccess, invitation_links_enabled, parse_id
 
 INVITATION_LIFETIME = timedelta(days=7)
 
@@ -27,6 +27,13 @@ async def create_board_invitation(board_id, *, identity, database=None):
                 403,
                 "forbidden",
                 "Only the board creator can generate invitations.",
+            )
+
+        if not await invitation_links_enabled(database, board_id, tx=tx):
+            raise AuthError(
+                403,
+                "invitations_disabled",
+                "Invitation links are disabled for this board.",
             )
 
         token = secrets.token_urlsafe(32)
@@ -159,6 +166,13 @@ async def accept_board_invitation(token, *, identity, database=None):
                 404,
                 "board_not_found",
                 "This board no longer exists.",
+            )
+
+        if not await invitation_links_enabled(database, invitation["boardID"], tx=tx):
+            raise AuthError(
+                403,
+                "invitations_disabled",
+                "Invitation links are disabled for this board.",
             )
 
         return {

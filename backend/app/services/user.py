@@ -23,6 +23,23 @@ class AccountService:
         self.auth = auth if auth is not None else AuthService(db)
         self.users = db.users.with_options(write_concern=WriteConcern("majority"))
 
+    async def get_preferences(self, user):
+        stored = await odm.find_one(self.db, "user_preferences", {"_id": user["_id"]})
+        return {
+            "allow_board_adds": stored.get("allow_board_adds", True) if stored else True
+        }
+
+    async def update_preferences(self, user, sid, payload):
+        async def update(tx):
+            await self.auth.confirmed_user(user, sid, tx)
+            values = payload.model_dump()
+            await self.db.user_preferences.update_one(
+                {"_id": user["_id"]}, {"$set": values}, upsert=True, session=tx
+            )
+            return values
+
+        return await self.auth.transaction(update)
+
     async def create(self, email: str, password: str):
         email = email.strip().casefold()
         user = UserModel(
@@ -94,6 +111,7 @@ class AccountService:
             await self.auth.confirmed_user(user, sid, tx)
             await self._cleanup(user["_id"], tx)
             await self.db.sessions.delete_many({"user_id": user["_id"]}, session=tx)
+            await self.db.user_preferences.delete_one({"_id": user["_id"]}, session=tx)
             await self.users.delete_one({"_id": user["_id"]}, session=tx)
 
         await self.auth.transaction(remove)
@@ -102,6 +120,7 @@ class AccountService:
         # Inventory: boards(createdBy/members), board_invitations(boardID),
         # todo_lists(boardID/ownerID), tasks(listID),
         # messages(listID/userID/replyTo), sessions(user_id).
+        # Preferences use the immutable account/board ID as their _id.
         # Include historical lists/messages even after a user left a board.
         boards = await self.db.boards.find(
             {"$or": [{"createdBy": uid}, {"members": uid}]},
@@ -141,6 +160,7 @@ class AccountService:
         await self.db.board_invitations.delete_many(
             {"boardID": {"$in": owned}}, session=tx
         )
+        await self.db.board_preferences.delete_many({"_id": {"$in": owned}}, session=tx)
         await self.db.boards.delete_many({"_id": {"$in": owned}}, session=tx)
 
         await self.db.boards.update_many(

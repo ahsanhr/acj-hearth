@@ -59,3 +59,27 @@
   justify-content: center;
   flex-direction: column;
 }
+
+.profile-form { display: grid; gap: 0.5rem; margin-bottom: 1.5rem; }
+.profile-form label { display: grid; gap: 0.25rem; }
+.profile-id { display: grid; gap: 0.25rem; }
+.profile-form .profile-checkbox { display: flex; align-items: center; gap: 0.5rem; }
+.profile-id input { width: 100%; font-family: monospace; }
+.profile-help { font: 0.9rem/1.5 system-ui, sans-serif; margin: 0.25rem 0 1rem; }
+.profile-boards { list-style: none; padding: 0; }
+.profile-boards > li { border-top: 1px solid #b7ad9d; padding: 1rem 0; }
+.profile-boards h3 { font-size: 2rem; margin: 0; overflow-wrap: anywhere; }
+.profile-boards p { margin: 0.25rem 0 0.75rem; }
+.profile-boards details { margin-top: 1rem; }
+.profile-boards summary { cursor: pointer; font-size: 1.5rem; }
+.profile-boards summary:focus-visible { outline: 3px solid #174f9e; outline-offset: 3px; }
+.profile-invitations li { margin: 0.75rem 0; font: 0.9rem/1.5 system-ui, sans-serif; }
+.profile-invitations .pill-btn { margin-left: 0.5rem; }
+#account-status:empty, #auth-status:empty, #account-preferences-status:empty { display: none; }
+#modal-view:has(#view-account:not([hidden])) {
+  box-sizing: border-box;
+  width: min(92vw, 640px);
+  max-width: 92vw;
+  padding: 1.5rem;
+}
+#view-account h1 { font-size: clamp(2.5rem, 8vw, 4rem); overflow-wrap: anywhere; }

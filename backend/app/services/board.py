@@ -8,9 +8,11 @@ from app.schemas.board import BoardCreate, BoardUpdate
 from app.services.auth import AuthError
 from app.services.resources import (
     ResourceAccess,
+    invitation_links_enabled,
     parse_changes,
     parse_id,
     public_document,
+    require_board_additions,
 )
 
 BOARD_LIST_LIMIT = 100
@@ -142,6 +144,7 @@ async def create_board(board: BoardCreate, *, identity, database=None):
         actor = await access.actor(identity, tx, referenced_users=members)
         if actor != data["createdBy"]:
             raise AuthError(403, "forbidden", "A board must be owned by its creator.")
+        await require_board_additions(database, actor, members, tx=tx)
         await odm.insert_one(database, "boards", data, session=tx)
         return public_document(data)
 
@@ -165,9 +168,41 @@ async def update_board(board_id, changes, *, identity, database=None):
         fields = dict(submitted)
         if "members" in fields:
             fields["members"] = sorted({actor, *fields["members"]})
-        await database.boards.update_one(
-            {"_id": board_id}, {"$set": fields}, session=tx
-        )
-        return public_document({**board, **fields})
+            await require_board_additions(
+                database, actor, fields["members"], board.get("members", ()), tx=tx
+            )
+        if "allowInviteLinks" in fields:
+            allowed = fields.pop("allowInviteLinks")
+            await database.board_preferences.update_one(
+                {"_id": board_id},
+                {"$set": {"allowInviteLinks": allowed}},
+                upsert=True,
+                session=tx,
+            )
+            if not allowed:
+                await database.board_invitations.update_many(
+                    {"boardID": board_id, "revoked": False},
+                    {"$set": {"revoked": True}},
+                    session=tx,
+                )
+        if fields:
+            await database.boards.update_one(
+                {"_id": board_id}, {"$set": fields}, session=tx
+            )
+        result = {**board, **fields}
+        if "allowInviteLinks" in submitted:
+            result["allowInviteLinks"] = submitted["allowInviteLinks"]
+        return public_document(result)
 
     return await access.auth.transaction(update)
+
+
+async def get_board_settings(board_id, *, identity, database=None):
+    database = db if database is None else database
+    access = ResourceAccess(database)
+    board_id = parse_id(board_id)
+    actor = await access.actor(identity, write=False)
+    board = await access.board(board_id, actor, write=False)
+    if actor != board["createdBy"]:
+        raise AuthError(403, "forbidden", "Only the board owner can manage settings.")
+    return {"allowInviteLinks": await invitation_links_enabled(database, board_id)}
