@@ -67,6 +67,18 @@ export function createSocialPanel({ getUser, onJoined }) {
     if (seen.size) { clearTimeout(readTimer); readTimer = setTimeout(flushSeen, 100); }
   }, { threshold: 0.2 });
 
+  // A row may intersect while the tab is hidden (skipped above); on return the geometry is
+  // unchanged so no new entry fires. Re-observe unread rows to force a fresh evaluation.
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden || !getUser()) return;
+    root.querySelectorAll('.unread').forEach((row) => {
+      const item = rowMetadata.get(row);
+      if (!item?.unread || !row.isConnected || seen.has(`${item.type}:${item.id}`)) return;
+      observer.unobserve(row);
+      observer.observe(row);
+    });
+  });
+
   function blockButton(person) {
     return button('Block user', (event) => {
       if (!window.confirm(`Block ${person.name}? Friend requests and invitations stop in both directions. Existing shared boards stay unchanged.`)) return;
@@ -168,6 +180,10 @@ export function createSocialPanel({ getUser, onJoined }) {
         method: 'PATCH', body: { discoverable: discovery.checked, allow_friend_requests: requests.checked, board_invites: policy.value },
       });
       if (active()) status.textContent = 'Social preferences saved.';
+    }).finally(() => {
+      // A reload (modal reopened) may have started while this save was pending; run()
+      // re-enables controls unconditionally, so restore the loading lock.
+      if (!settingsReady) [discovery, requests, policy, save].forEach((control) => { control.disabled = true; });
     });
   });
 
