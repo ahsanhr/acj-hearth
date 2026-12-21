@@ -103,7 +103,11 @@ def test_account_create_maps_duplicate_email_to_conflict(monkeypatch):
     users.with_options.return_value = users
     insert_one = AsyncMock(side_effect=DuplicateKeyError("duplicate"))
     monkeypatch.setattr("app.services.user.odm.insert_one", insert_one)
-    auth = SimpleNamespace(password_work=PasswordWorkGate())
+
+    async def transaction(callback):
+        return await callback(object())
+
+    auth = SimpleNamespace(password_work=PasswordWorkGate(), transaction=transaction)
     service = AccountService(
         SimpleNamespace(users=users, sessions=AsyncMock()), auth=auth
     )

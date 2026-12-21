@@ -1,4 +1,4 @@
-import { api } from './api.js';
+import { api, updateAccount } from './api.js';
 import { createSocialPanel } from './social.js';
 
 const $ = (id) => document.getElementById(id);
@@ -22,7 +22,6 @@ export function createProfile({
   onUserUpdated, onCredentialsChanged, onBoardUpdated, onBoardJoined, openBoard,
 }) {
   let version = 0;
-  let preferencesLoaded = false;
   const modal = $('modal-view');
   const account = $('view-account');
   const social = createSocialPanel({ getUser, onJoined: async (id) => { modal.close(); await onBoardJoined(id); } });
@@ -35,29 +34,6 @@ export function createProfile({
 
   function status(message) {
     $('account-status').textContent = message;
-  }
-
-  async function loadPreferences() {
-    const current = getUser();
-    const requestVersion = version;
-    preferencesLoaded = false;
-    $('account-allow-board-adds').disabled = true;
-    $('btn-save-preferences').disabled = true;
-    $('btn-retry-preferences').hidden = true;
-    $('account-preferences-status').textContent = 'Loading preference…';
-    try {
-      const preferences = await api('/users/me/preferences');
-      if (getUser()?.id !== current?.id || requestVersion !== version) return;
-      $('account-allow-board-adds').checked = preferences.allow_board_adds;
-      preferencesLoaded = true;
-      $('account-allow-board-adds').disabled = false;
-      $('btn-save-preferences').disabled = false;
-      $('account-preferences-status').textContent = '';
-    } catch {
-      if (getUser()?.id !== current?.id || requestVersion !== version) return;
-      $('account-preferences-status').textContent = 'Your invitation preference could not be loaded.';
-      $('btn-retry-preferences').hidden = false;
-    }
   }
 
   async function run(container, work) {
@@ -224,7 +200,6 @@ export function createProfile({
     status('');
     $('account-boards').replaceChildren();
     renderBoards();
-    loadPreferences();
     social.load();
   }
 
@@ -251,10 +226,7 @@ export function createProfile({
       const requestVersion = version;
       let updated;
       try {
-        updated = await api('/users/me', {
-          method: 'PATCH',
-          body: { ...changes, current_password: $('account-current-password').value },
-        });
+        updated = await updateAccount({ ...changes, current_password: $('account-current-password').value }, current.email);
       } finally {
         clearPasswords();
       }
@@ -276,19 +248,6 @@ export function createProfile({
     run(event.currentTarget, () => loadMoreBoards());
   });
 
-  $('btn-retry-preferences').addEventListener('click', loadPreferences);
-  $('form-account-preferences').addEventListener('submit', (event) => {
-    event.preventDefault();
-    run(event.currentTarget, async (current) => {
-      if (!preferencesLoaded) throw new Error('Load your preference before saving.');
-      const updated = await api('/users/me/preferences', {
-        method: 'PATCH', body: { allow_board_adds: $('account-allow-board-adds').checked },
-      });
-      if (getUser() !== current) return;
-      $('account-allow-board-adds').checked = updated.allow_board_adds;
-      status('Invitation preference saved.');
-    });
-  });
 
-  return { show, renderBoards };
+  return { show, renderBoards, refreshSocial: () => modal.open && !account.hidden ? social.refreshQuietly() : undefined };
 }

@@ -67,7 +67,16 @@ def create_app(
     @app.middleware("http")
     async def prevent_auth_caching(request: Request, call_next):
         response = await call_next(request)
-        if request.url.path.startswith(("/api/v1/auth", "/api/v1/users")):
+        if request.url.path.startswith(
+            (
+                "/api/v1/auth",
+                "/api/v1/users",
+                "/api/v1/social",
+                "/api/v1/friends",
+                "/api/v1/board-invitations",
+                "/api/v1/boards",
+            )
+        ):
             response.headers["Cache-Control"] = "no-store"
         return response
 

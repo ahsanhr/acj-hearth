@@ -2,6 +2,8 @@ import { api, clearSession, login, logout, refreshSession, register } from './ap
 import { enableNoteMovement, fitCanvas, placeNote } from './notes.js';
 import { renderMessages } from './messages.js';
 import { createProfile } from './profile.js';
+import { createNotifications } from './notifications.js';
+import { createOnboarding } from './onboarding.js';
 
 const initialUrl = new URL(window.location.href);
 let pendingInvitation = initialUrl.hash.startsWith('#invite=')
@@ -52,6 +54,17 @@ const profile = createProfile({
   openBoard: (id) => run($('board-select'), () => navigate(id)),
 });
 
+const notifications = createNotifications({ getUser: () => user, onUpdate: () => profile.refreshSocial() });
+const onboarding = createOnboarding({
+  getUser: () => user,
+  openView: () => {
+    showSection('view-onboarding');
+    if (!modal.open) modal.showModal();
+    modal.scrollTop = 0;
+  },
+  onComplete: () => { $('workspace').hidden = false; modal.close(); },
+});
+
 function showError(error) {
   const target = $(modal.open ? 'auth-error' : 'app-error');
   target.textContent = error.message || 'Unable to connect. Please try again.';
@@ -65,13 +78,14 @@ function clearErrors() {
 }
 
 function showSection(id) {
-  ['view-welcome', 'view-login', 'view-signup', 'view-account'].forEach((view) => {
+  ['view-welcome', 'view-login', 'view-signup', 'view-onboarding', 'view-account'].forEach((view) => {
     $(view).hidden = view !== id;
   });
   clearErrors();
 }
 
 function showLogin(message) {
+  notifications.stop();
   clearSession();
   user = null;
   boards = [];
@@ -465,9 +479,11 @@ $('btn-load-boards').addEventListener('click', (event) => run(event.currentTarge
 async function enterWorkspace() {
   user = await api('/users/me');
   $('navbar-user-display-name').textContent = user.name;
-  $('workspace').hidden = false;
-  modal.close();
+  $('workspace').hidden = true;
   await loadBoards();
+  if (!user) return;
+  notifications.start();
+  if (await onboarding.check()) { $('workspace').hidden = false; modal.close(); }
 }
 
 $('btn-goto-login').addEventListener('click', () => showSection('view-login'));
@@ -482,6 +498,12 @@ $('navbar-user-display-name').addEventListener('click', () => {
   modal.scrollTop = 0;
 });
 $('btn-account-back').addEventListener('click', () => modal.close());
+$('btn-notifications').addEventListener('click', () => {
+  profile.show();
+  showSection('view-account');
+  if (!modal.open) modal.showModal();
+  document.getElementById('social-panel').scrollIntoView({ block: 'start' });
+});
 
 modal.addEventListener('cancel', (event) => {
   if ($('view-account').hidden) event.preventDefault();
@@ -502,7 +524,8 @@ $('form-signup').addEventListener('submit', (event) => {
     const email = $('signup-email').value;
     const password = $('signup-password').value;
     const name = $('signup-name').value.trim();
-    await register(email, password);
+    const discoverable = $('signup-discoverable').checked;
+    await register(email, password, discoverable);
     // Registration does not accept a name or create a session.
     $('form-signup').reset();
     showSection('view-login');

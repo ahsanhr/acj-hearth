@@ -27,7 +27,7 @@ def test_find_people_by_name_disambiguates_ids_and_sends_friend_request(
     page = frontend_page
     open_profile(page)
     panel = page.locator("#social-panel")
-    panel.get_by_label("Find people by exact name or user ID", exact=True).fill("Blair")
+    panel.get_by_label("Find people by name or user ID", exact=True).fill("Blair")
     panel.get_by_role("button", name="Search people", exact=True).click()
     rows = panel.locator(".people-search-results > li")
     expect(rows).to_have_count(2)
@@ -76,6 +76,7 @@ def test_social_privacy_controls_persist(frontend_page, api_state):
         "discoverable": False,
         "allow_friend_requests": False,
         "board_invites": "nobody",
+        "onboarding_completed": True,
     }
 
 
@@ -95,7 +96,7 @@ def test_owner_can_search_a_friend_and_invite_from_board_settings(
     open_profile(page)
     board = page.locator("#account-boards > li").first
     board.locator("summary").click()
-    board.get_by_label("Find someone to invite by exact name or user ID").fill("user-2")
+    board.get_by_label("Find someone to invite by name or user ID").fill("user-2")
     board.get_by_role("button", name="Search people", exact=True).click()
     board.get_by_role("button", name="Invite to board").click()
     expect(page.locator("#sent-board-invitations")).to_contain_text("Family")
@@ -134,9 +135,7 @@ def test_failed_friend_request_keeps_results_for_retry(frontend_page, api_state)
     page = frontend_page
     open_profile(page)
     panel = page.locator("#social-panel")
-    panel.get_by_label("Find people by exact name or user ID", exact=True).fill(
-        "user-2"
-    )
+    panel.get_by_label("Find people by name or user ID", exact=True).fill("user-2")
     panel.get_by_role("button", name="Search people", exact=True).click()
 
     def handler(route):

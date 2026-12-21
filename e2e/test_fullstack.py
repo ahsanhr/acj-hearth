@@ -16,6 +16,7 @@ def test_shared_board_task_messages_and_cookie_session(
     page.locator("#signup-email").fill(f"owner-{uuid4().hex}@example.com")
     page.locator("#signup-password").fill("A sufficiently long Password9!")
     page.locator("#form-signup button[type=submit]").click()
+    page.get_by_role("button", name="Save and continue").click()
     expect(page.locator("#workspace")).to_be_visible(timeout=10000)
 
     page.locator("#board-name").fill("Persistent board")
@@ -66,6 +67,7 @@ def test_shared_board_task_messages_and_cookie_session(
         member.locator("#signup-email").fill(f"member-{uuid4().hex}@example.com")
         member.locator("#signup-password").fill("Another sufficiently long Password8!")
         member.locator("#form-signup button[type=submit]").click()
+        member.get_by_role("button", name="Save and continue").click()
         expect(member.locator("#workspace")).to_be_visible(timeout=10000)
         member.get_by_role("button", name="Join board").click()
         expect(member.locator("#invitation-token")).to_have_value("")
@@ -125,6 +127,7 @@ def test_profile_edits_preserve_identity_and_board_membership(
     page.locator("#signup-email").fill(email)
     page.locator("#signup-password").fill(password)
     page.locator("#form-signup button[type=submit]").click()
+    page.get_by_role("button", name="Save and continue").click()
     expect(page.locator("#workspace")).to_be_visible(timeout=10000)
     page.locator("#board-name").fill("Profile board")
     page.locator("#form-board button[type=submit]").click()
@@ -134,12 +137,12 @@ def test_profile_edits_preserve_identity_and_board_membership(
     page.locator("#navbar-user-display-name").click()
     uid = page.locator("#account-user-id").input_value()
     assert re.fullmatch(r"[0-9a-f]{24}", uid)
-    preference = page.get_by_label("Allow other users to add me directly to boards")
-    expect(preference).not_to_be_checked()
+    preference = page.get_by_label("Let people find me by display name")
+    expect(preference).to_be_checked()
     preference.uncheck()
-    page.get_by_role("button", name="Save invitation preference").click()
-    expect(page.locator("#account-status")).to_have_text(
-        "Invitation preference saved.", timeout=10000
+    page.get_by_role("button", name="Save social preferences").click()
+    expect(page.locator("#social-panel")).to_contain_text(
+        "Social preferences saved.", timeout=10000
     )
     board = page.locator("#account-boards > li").first
     board.locator("summary").click()
@@ -170,9 +173,7 @@ def test_profile_edits_preserve_identity_and_board_membership(
     )
     page.locator("#navbar-user-display-name").click()
     expect(page.locator("#account-user-id")).to_have_value(uid)
-    expect(
-        page.get_by_label("Allow other users to add me directly to boards")
-    ).not_to_be_checked()
+    expect(page.get_by_label("Let people find me by display name")).not_to_be_checked()
     board = page.locator("#account-boards > li").first
     expect(board.locator("h3")).to_have_text("Renamed profile board")
     expect(board.locator(":scope > p")).to_have_text("Owner")
@@ -199,6 +200,7 @@ def test_friends_search_and_recipient_board_invitations(
         page.locator("#signup-email").fill(email)
         page.locator("#signup-password").fill("A sufficiently long Password9!")
         page.locator("#form-signup button[type=submit]").click()
+        page.get_by_role("button", name="Save and continue").click()
         expect(page.locator("#workspace")).to_be_visible(timeout=10000)
 
     try:
@@ -214,8 +216,8 @@ def test_friends_search_and_recipient_board_invitations(
         owner.locator("#navbar-user-display-name").click()
         owner_id = owner.locator("#account-user-id").input_value()
         panel = owner.locator("#social-panel")
-        panel.get_by_label("Find people by exact name or user ID", exact=True).fill(
-            member_name
+        panel.get_by_label("Find people by name or user ID", exact=True).fill(
+            member_name[:-4]
         )
         panel.get_by_role("button", name="Search people", exact=True).click()
         expect(panel.locator(".people-search-results code")).to_have_text(
@@ -225,16 +227,19 @@ def test_friends_search_and_recipient_board_invitations(
         expect(owner.locator("#sent-friend-requests")).to_contain_text(
             member_id, timeout=10000
         )
-        member.get_by_role("button", name="Refresh friends and invitations").click()
+        member.bring_to_front()
+        expect(member.locator("#friend-requests")).to_contain_text(
+            owner_id, timeout=15000
+        )
         member.locator("#friend-requests").get_by_role(
             "button", name="Accept friend request"
         ).click()
         expect(member.locator("#friends-list")).to_contain_text(owner_id, timeout=10000)
-        owner.get_by_role("button", name="Refresh friends and invitations").click()
-        expect(owner.locator("#friends-list")).to_contain_text(member_id, timeout=10000)
+        owner.bring_to_front()
+        expect(owner.locator("#friends-list")).to_contain_text(member_id, timeout=15000)
         settings = owner.locator("#account-boards > li").first
         settings.locator("summary").click()
-        settings.get_by_label("Find someone to invite by exact name or user ID").fill(
+        settings.get_by_label("Find someone to invite by name or user ID").fill(
             member_name
         )
         settings.get_by_role("button", name="Search people", exact=True).click()
@@ -242,9 +247,9 @@ def test_friends_search_and_recipient_board_invitations(
         expect(owner.locator("#sent-board-invitations")).to_contain_text(
             member_id, timeout=10000
         )
-        member.get_by_role("button", name="Refresh friends and invitations").click()
+        member.bring_to_front()
         expect(member.locator("#board-invitations")).to_contain_text(
-            "Social invitation board", timeout=10000
+            "Social invitation board", timeout=15000
         )
         expect(member.locator("#account-boards > li")).to_have_count(0)
         member.locator("#board-invitations").get_by_role(

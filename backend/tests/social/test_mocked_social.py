@@ -51,6 +51,7 @@ def test_friend_request_is_idempotent_and_forwards_transaction(monkeypatch):
     query = AsyncMock(
         side_effect=[
             None,
+            None,
             {
                 "_id": rid,
                 "status": "pending",
@@ -80,7 +81,9 @@ def test_disabled_friend_requests_do_not_insert_relationship(monkeypatch):
     access.auth = SimpleNamespace(transaction=transaction)
     monkeypatch.setattr(social, "ResourceAccess", lambda _db: access)
     monkeypatch.setattr(
-        social.odm, "find_one", AsyncMock(return_value={"allow_friend_requests": False})
+        social.odm,
+        "find_one",
+        AsyncMock(side_effect=[None, {"allow_friend_requests": False}]),
     )
     insert = AsyncMock()
     monkeypatch.setattr(social.odm, "insert_one", insert)
@@ -107,3 +110,64 @@ def test_authenticated_search_is_rate_limited_without_database(
         result = client.get("/api/v1/users/search?q=Name")
     assert result.status_code == 429 and int(result.headers["retry-after"]) > 0
     assert search.await_count == 60
+
+
+def test_read_receipts_are_version_scoped_and_never_write_board_membership(monkeypatch):
+    from datetime import UTC, datetime
+
+    from app.schemas.social import SeenNotifications
+    from app.services import notifications
+
+    actor, friend_id, invitation_id = ObjectId(), ObjectId(), ObjectId()
+    stamp = datetime.now(UTC)
+    tx = object()
+    access = SimpleNamespace(actor=AsyncMock(return_value=actor))
+
+    async def transaction(callback):
+        return await callback(tx)
+
+    access.auth = SimpleNamespace(transaction=transaction)
+    monkeypatch.setattr(notifications, "ResourceAccess", lambda _db: access)
+    collections = {
+        name: SimpleNamespace(
+            update_many=AsyncMock(return_value=SimpleNamespace(modified_count=1))
+        )
+        for name in ("friendships", "direct_board_invitations")
+    }
+    database = MagicMock()
+    database.__getitem__.side_effect = collections.__getitem__
+    payload = SeenNotifications(
+        friend_requests=[{"id": friend_id, "createdAt": stamp}],
+        board_invitations=[{"id": invitation_id, "createdAt": stamp}],
+    )
+    identity = ({"_id": actor}, {})
+    result = asyncio.run(notifications.mark_read(database, identity, payload))
+    assert result == {"marked": 2}
+    access.actor.assert_awaited_once_with(identity, tx, write=False)
+    for name, item_id in [
+        ("friendships", friend_id),
+        ("direct_board_invitations", invitation_id),
+    ]:
+        query = collections[name].update_many.await_args.args[0]
+        assert {"$or": [{"_id": item_id, "createdAt": stamp}]} in query["$and"]
+        assert query["status"] == "pending" and query["readAt"] is None
+        assert collections[name].update_many.await_args.kwargs["session"] is tx
+    assert {call.args[0] for call in database.__getitem__.call_args_list} == set(
+        collections
+    )
+
+
+def test_read_receipts_reject_naive_timestamps_and_unbounded_batches():
+    from datetime import UTC, datetime
+
+    from app.schemas.social import SeenNotifications
+
+    uid = ObjectId()
+    with pytest.raises(ValidationError):
+        SeenNotifications(
+            friend_requests=[{"id": uid, "createdAt": "2026-12-20T00:00:00"}]
+        )
+    with pytest.raises(ValidationError):
+        SeenNotifications(
+            board_invitations=[{"id": uid, "createdAt": datetime.now(UTC)}] * 101
+        )

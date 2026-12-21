@@ -128,45 +128,6 @@ def test_profile_loads_all_board_pages_with_member_roles(frontend_page, api_stat
     expect(member.locator("summary")).to_have_count(0)
 
 
-def test_personal_invitation_preference_saves_and_survives_reopening(
-    frontend_page, api_state
-):
-    page = frontend_page
-    open_profile(page)
-    preference = page.get_by_label("Allow other users to add me directly to boards")
-    expect(preference).not_to_be_checked()
-    preference.check()
-    page.get_by_role("button", name="Save invitation preference").click()
-    expect(page.locator("#account-status")).to_have_text("Invitation preference saved.")
-    assert api_state["allow_board_adds"] is True
-    page.locator("#btn-account-back").click()
-    page.locator("#navbar-user-display-name").click()
-    expect(preference).to_be_checked()
-
-
-def test_preference_load_failure_cannot_overwrite_saved_choice(
-    frontend_page, api_state
-):
-    api_state["fail_preferences"] = True
-    api_state["allow_board_adds"] = False
-    page = frontend_page
-    open_profile(page)
-    expect(page.locator("#account-preferences-status")).to_contain_text(
-        "could not be loaded"
-    )
-    expect(
-        page.get_by_role("button", name="Save invitation preference")
-    ).to_be_disabled()
-    api_state["fail_preferences"] = False
-    page.get_by_role("button", name="Retry loading preference").click()
-    expect(
-        page.get_by_label("Allow other users to add me directly to boards")
-    ).not_to_be_checked()
-    expect(
-        page.get_by_role("button", name="Save invitation preference")
-    ).to_be_enabled()
-
-
 def test_owner_can_disable_invitation_links_from_profile(frontend_page, api_state):
     page = frontend_page
     open_profile(page)

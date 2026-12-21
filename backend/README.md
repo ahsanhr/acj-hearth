@@ -55,7 +55,8 @@ aggregation continue to use PyMongo directly with the same transaction. Mocked
 tests replace these IO boundaries; real MongoDB integration and full-stack HTTPS
 tests verify the actual ODM behavior, transaction rollback, and database isolation.
 
-Migration v2 installs the social discovery, friendship, and invitation inbox indexes.
+Migration v2 installs social indexes. Migration v3 adds blocking and unread-inbox
+indexes.
 See [social behavior, assumptions, gaps, and API](SOCIAL.md) for the full
 friend and direct-invitation flows.
 
@@ -84,7 +85,6 @@ Paths start with `/api/v1`. Interactive documentation is available at `/docs`.
 | DELETE | `/auth/sessions` | Bearer JWT; closes all own sessions |
 | GET | `/users/me` | Bearer JWT |
 | PATCH | `/users/me` | Bearer JWT; `current_password` plus `name`, `email`, and/or `new_password` |
-| GET / PATCH | `/users/me/preferences` | Bearer JWT; PATCH accepts strict boolean `allow_board_adds` |
 | GET | `/boards/{board_id}/settings` | Board owner; reads `allowInviteLinks` |
 | PATCH | `/boards/{board_id}` | Board owner; `boardName`, `members`, and/or strict boolean `allowInviteLinks` |
 | POST | `/users/me/disable` | Bearer JWT; disables account and closes all sessions |
@@ -113,14 +113,18 @@ Paths start with `/api/v1`. Interactive documentation is available at `/docs`.
 - The profile supports account edits, displays the permanent ID, and pages through
   all owned/shared boards. Email/password edits sign out all sessions; name edits
   keep the current session. Every account edit requires the current password.
-- `allow_board_adds` defaults to false and requires explicit opt-in. When false, other accounts cannot add the
-  user during board creation or membership updates. Existing memberships remain;
-  accepting an invitation link is still the user's explicit choice. There is no
-  friends list, so this applies to all other accounts, including strangers.
+- New board membership always requires the recipient to accept an invitation.
+  Direct additions through board creation or membership updates are rejected,
+  including when a legacy opt-in preference exists. Owners may still remove
+  members or retain existing memberships while changing settings.
+- Registration accepts an optional strict boolean `discoverable` (default true).
+  It commits the account and initial privacy preference together. Signup explains
+  discovery and offers an immediate opt-out; first-login onboarding confirms
+  discovery and the Friends only / Anyone / Nobody invitation dropdown.
 - Owners can rename boards, manage/revoke invitation links, and disable link-based
   joining. Disabling links atomically revokes all existing links; re-enabling does
   not restore them. Owners must create fresh links. Preferences live in separate
-  `user_preferences` and `board_preferences` collections keyed by immutable IDs;
+  `social_preferences` and `board_preferences` collections keyed by immutable IDs;
   no account/board backfill is required. Account deletion removes those preferences.
 - Board/list/task APIs require bearer authentication and membership; list/task
   management requires list or board ownership. Some board/list operations

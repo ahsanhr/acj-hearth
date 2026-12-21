@@ -25,6 +25,8 @@
                     <input id="invitation-link" readonly />
                 </label>
                 <span class="nav-user">Welcome, <button id="navbar-user-display-name" type="button" aria-haspopup="dialog"></button>!</span>
+                <button id="btn-notifications" class="pill-btn" type="button">Notifications <span id="notification-count" hidden></span></button>
+                <span id="notification-status" class="profile-help" role="status"></span>
                 <button id="btn-logout" class="pill-btn" type="button">Log out</button>
             </nav>
             <p id="app-error" class="error" role="alert" hidden></p>
@@ -104,12 +106,27 @@
             <label for="signup-password">password:</label>
             <input type="password" id="signup-password" name="password" required minlength="15" maxlength="128" autocomplete="new-password" />
             <p>Use 15–128 characters, including a digit and a symbol.</p>
+            <p class="profile-help">Name discovery is enabled by default: signed-in users can find your display name and permanent ID. Your email stays private. You can opt out now or change this later in your profile.</p>
+            <label class="profile-checkbox" for="signup-discoverable"><input id="signup-discoverable" type="checkbox" checked /> Let people find me by name</label>
             <div class="button-row">
               <button type="submit" class="pill-btn submit-btn">enter</button>
               <button type="button" id="btn-signup-back-welcome" class="pill-btn">back</button>
             </div>
 
           </form>
+        </section>
+        <section id="view-onboarding" hidden>
+            <h1>Your privacy choices</h1>
+            <form id="form-onboarding" class="profile-form">
+                <p class="profile-help">Name discovery starts enabled unless you opted out at signup. People who are signed in can search your name and see your permanent user ID. Your email is private. You can change these choices any time in your profile.</p>
+                <label class="profile-checkbox" for="onboarding-discoverable"><input id="onboarding-discoverable" type="checkbox" /> Let people find me by name</label>
+                <label for="onboarding-board-policy">Who can send me board invitations?</label>
+                <select id="onboarding-board-policy"><option value="friends">Friends only</option><option value="anyone">Anyone</option><option value="nobody">Nobody</option></select>
+                <p class="profile-help">Every board invitation needs your acceptance before you join.</p>
+                <p id="onboarding-status" role="status"></p>
+                <button type="submit" class="pill-btn" id="btn-onboarding-save" disabled>Save and continue</button>
+                <button type="button" class="pill-btn" id="btn-onboarding-retry" hidden>Retry loading choices</button>
+            </form>
         </section>
         <section id="view-account" hidden>
             <h1 id="account-user-display-name"></h1>
@@ -132,17 +149,6 @@
                 <label for="account-current-password">Current password to save changes</label>
                 <input id="account-current-password" type="password" required maxlength="4096" autocomplete="current-password" />
                 <button class="pill-btn" type="submit">Save account details</button>
-            </form>
-            <h2>Board invitations</h2>
-            <form id="form-account-preferences" class="profile-form">
-                <label class="profile-checkbox" for="account-allow-board-adds">
-                    <input id="account-allow-board-adds" type="checkbox" disabled />
-                    Allow other users to add me directly to boards
-                </label>
-                <p class="profile-help">Off by default. If enabled, people who know your ID can add you without asking, including strangers. When off, you can join by accepting a board invitation or choosing an invitation link. Existing boards stay the same.</p>
-                <p id="account-preferences-status" role="status" aria-live="polite"></p>
-                <button class="pill-btn" id="btn-save-preferences" type="submit" disabled>Save invitation preference</button>
-                <button class="pill-btn" id="btn-retry-preferences" type="button" hidden>Retry loading preference</button>
             </form>
             <h2>Friends and invitation inbox</h2>
             <div id="social-panel"></div>

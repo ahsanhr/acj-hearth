@@ -2,7 +2,6 @@
 
 import pytest
 from app.services.auth import AuthError
-from app.services.board import update_board
 from app.services.todo_list import update_todo_list
 from bson import ObjectId
 
@@ -111,21 +110,11 @@ def test_only_board_owner_manages_retained_ownerless_lists(api, account_graph):
         == counter + 1
     )
     member = create_account(http, db, "member@example.com")
-    assert (
-        http.patch(
-            "/api/v1/users/me/preferences",
-            headers=member["headers"],
-            json={"allow_board_adds": True},
-        ).status_code
-        == 200
-    )
     call(
         http,
-        update_board,
-        str(graph["surviving"]),
-        {"members": [str(member["user"]["_id"])]},
-        identity=owner_identity,
-        database=db,
+        db.boards.update_one,
+        {"_id": graph["surviving"]},
+        {"$addToSet": {"members": member["user"]["_id"]}},
     )
     before = snapshot(http, db)
     with pytest.raises(AuthError) as error:

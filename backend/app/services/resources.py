@@ -54,20 +54,11 @@ async def require_board_additions(database, actor, members, existing=(), *, tx):
     additions = sorted(set(members) - {actor, *existing})
     if not additions:
         return
-    allowed = await odm.find_many(
-        database,
-        "user_preferences",
-        {"_id": {"$in": additions}, "allow_board_adds": True},
-        limit=len(additions),
-        session=tx,
+    raise AuthError(
+        422,
+        "invitation_required",
+        "New members must accept a board invitation before joining.",
     )
-    if set(additions) - {row["_id"] for row in allowed}:
-        raise AuthError(
-            422,
-            "board_addition_blocked",
-            "A user does not allow direct board additions. Share an invitation "
-            "link for them to accept instead.",
-        )
 
 
 async def invitation_links_enabled(database, board_id, *, tx=None):

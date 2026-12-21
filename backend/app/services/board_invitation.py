@@ -8,6 +8,7 @@ from app.core import odm
 from app.core.database import db
 from app.core.security import utcnow
 from app.services.auth import AuthError
+from app.services.blocking import require_not_blocked
 from app.services.resources import ResourceAccess, invitation_links_enabled, parse_id
 
 INVITATION_LIFETIME = timedelta(days=7)
@@ -167,6 +168,8 @@ async def accept_board_invitation(token, *, identity, database=None):
                 "board_not_found",
                 "This board no longer exists.",
             )
+
+        await require_not_blocked(database, actor, board["createdBy"], tx)
 
         if not await invitation_links_enabled(database, invitation["boardID"], tx=tx):
             raise AuthError(

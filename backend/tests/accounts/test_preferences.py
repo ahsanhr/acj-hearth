@@ -2,7 +2,7 @@
 
 import pytest
 from app.schemas.board import BoardUpdate
-from app.schemas.preferences import AccountPreferences
+from app.schemas.social import SocialPreferences
 from app.schemas.user import AccountPatch
 from bson import ObjectId
 from pydantic import ValidationError
@@ -14,7 +14,7 @@ from tests.support.auth import PASSWORD, call
 @pytest.mark.parametrize("value", [None, "false", 0, 1])
 def test_preferences_require_a_real_boolean(value):
     with pytest.raises(ValidationError):
-        AccountPreferences(allow_board_adds=value)
+        SocialPreferences(discoverable=value)
     with pytest.raises(ValidationError):
         BoardUpdate(allowInviteLinks=value)
 
@@ -26,8 +26,8 @@ def test_account_identity_is_not_editable(field):
             {"current_password": PASSWORD, "name": "New name", field: str(ObjectId())}
         )
     with pytest.raises(ValidationError):
-        AccountPreferences.model_validate(
-            {"allow_board_adds": False, field: str(ObjectId())}
+        SocialPreferences.model_validate(
+            {"discoverable": False, field: str(ObjectId())}
         )
 
 
@@ -45,44 +45,19 @@ def make_board(http, owner, members=()):
     return response.json()["_id"]
 
 
-def test_personal_preference_blocks_direct_additions_but_preserves_choice(api, account):
+def test_new_board_members_must_accept_even_with_an_old_opt_in(api, account):
     http, db = api
     member = create_account(http, db, "member@example.com")
     uid = member["public"]["id"]
-    assert http.get(
-        "/api/v1/users/me/preferences", headers=member["headers"]
-    ).json() == {"allow_board_adds": False}
-    assert (
-        http.patch(
-            "/api/v1/users/me/preferences",
-            headers=member["headers"],
-            json={"allow_board_adds": True},
-        ).status_code
-        == 200
-    )
-    existing = make_board(http, account, [uid])
     target = make_board(http, account)
-    path = "/api/v1/users/me/preferences"
-    assert http.get(path, headers=member["headers"]).json() == {
-        "allow_board_adds": True
-    }
-    response = http.patch(
-        path, headers=member["headers"], json={"allow_board_adds": False}
+    call(
+        http,
+        db.user_preferences.insert_one,
+        {"_id": member["user"]["_id"], "allow_board_adds": True},
     )
-    assert response.status_code == 200, response.text
-    assert response.json() == {"allow_board_adds": False}
-    assert http.get(path, headers=member["headers"]).json() == response.json()
-    assert http.get(path, headers=account["headers"]).json() == {
-        "allow_board_adds": False
-    }
-    assert http.get(path).status_code == 401
-    assert http.patch(path, json={"allow_board_adds": True}).status_code == 401
-    assert (
-        http.get(f"/api/v1/boards/{existing}", headers=member["headers"]).status_code
-        == 200
-    )
-    for route, fields in [
+    for method, route, fields in [
         (
+            "POST",
             "/api/v1/boards/",
             {
                 "boardName": "Blocked",
@@ -90,26 +65,12 @@ def test_personal_preference_blocks_direct_additions_but_preserves_choice(api, a
                 "members": [uid],
             },
         ),
-        (f"/api/v1/boards/{target}", {"members": [uid]}),
+        ("PATCH", f"/api/v1/boards/{target}", {"members": [uid]}),
     ]:
-        result = http.request(
-            "POST" if route.endswith("/") else "PATCH",
-            route,
-            headers=account["headers"],
-            json=fields,
-        )
-        assert result.status_code == 422, result.text
-        assert result.json()["error"]["code"] == "board_addition_blocked"
-    assert call(http, db.boards.count_documents, {}) == 2
-    # Keeping an existing member is not a new addition.
-    assert (
-        http.patch(
-            f"/api/v1/boards/{existing}",
-            headers=account["headers"],
-            json={"members": [uid], "boardName": "Still shared"},
-        ).status_code
-        == 200
-    )
+        response = http.request(method, route, headers=account["headers"], json=fields)
+        assert response.status_code == 422, response.text
+        assert response.json()["error"]["code"] == "invitation_required"
+    assert call(http, db.boards.count_documents, {}) == 1
     invitation = http.post(
         f"/api/v1/boards/{target}/invitations", headers=account["headers"]
     )
@@ -121,20 +82,17 @@ def test_personal_preference_blocks_direct_additions_but_preserves_choice(api, a
     )
     assert joined.status_code == 200, joined.text
     assert (
-        uid
-        in http.get(f"/api/v1/boards/{target}", headers=member["headers"]).json()[
-            "members"
-        ]
-    )
-    # Re-enabling restores direct additions and never changes identity.
-    assert (
         http.patch(
-            path, headers=member["headers"], json={"allow_board_adds": True}
+            f"/api/v1/boards/{target}",
+            headers=account["headers"],
+            json={"members": [uid], "boardName": "Still shared"},
         ).status_code
         == 200
     )
-    make_board(http, account, [uid])
-    assert http.get("/api/v1/users/me", headers=member["headers"]).json()["id"] == uid
+    assert (
+        http.get(f"/api/v1/boards/{target}", headers=member["headers"]).status_code
+        == 200
+    )
 
 
 def test_only_owner_controls_links_and_disabling_permanently_revokes_existing_links(
@@ -143,15 +101,13 @@ def test_only_owner_controls_links_and_disabling_permanently_revokes_existing_li
     http, db = api
     member = create_account(http, db, "member@example.com")
     outsider = create_account(http, db, "outsider@example.com")
-    assert (
-        http.patch(
-            "/api/v1/users/me/preferences",
-            headers=member["headers"],
-            json={"allow_board_adds": True},
-        ).status_code
-        == 200
+    board_id = make_board(http, account)
+    call(
+        http,
+        db.boards.update_one,
+        {"_id": ObjectId(board_id)},
+        {"$addToSet": {"members": member["user"]["_id"]}},
     )
-    board_id = make_board(http, account, [member["public"]["id"]])
     board = f"/api/v1/boards/{board_id}"
     link = http.post(board + "/invitations", headers=account["headers"])
     assert link.status_code == 201
@@ -214,14 +170,6 @@ def test_only_owner_controls_links_and_disabling_permanently_revokes_existing_li
     assert fresh.status_code == 201
     assert accept(fresh.json()["token"]).status_code == 200
     # Account deletion cleans up preferences using the same immutable IDs.
-    assert (
-        http.patch(
-            "/api/v1/users/me/preferences",
-            headers=account["headers"],
-            json={"allow_board_adds": False},
-        ).status_code
-        == 200
-    )
     deleted = http.request(
         "DELETE",
         "/api/v1/users/me",

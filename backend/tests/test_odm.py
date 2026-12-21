@@ -211,3 +211,15 @@ def test_social_models_reject_self_relationships_and_unordered_pairs():
             updatedAt=now,
             expiresAt=now + timedelta(days=1),
         )
+
+
+def test_block_model_rejects_self_blocking():
+    from datetime import UTC, datetime
+
+    documents = make_document_family("block_validation")
+    _bind_for_model_validation(documents)
+    uid = ObjectId()
+    with pytest.raises(ValueError):
+        documents["user_blocks"](
+            blockerID=uid, blockedID=uid, createdAt=datetime.now(UTC)
+        )

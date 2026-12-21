@@ -23,26 +23,7 @@ class AccountService:
         self.auth = auth if auth is not None else AuthService(db)
         self.users = db.users.with_options(write_concern=WriteConcern("majority"))
 
-    async def get_preferences(self, user):
-        stored = await odm.find_one(self.db, "user_preferences", {"_id": user["_id"]})
-        return {
-            "allow_board_adds": stored.get("allow_board_adds", False)
-            if stored
-            else False
-        }
-
-    async def update_preferences(self, user, sid, payload):
-        async def update(tx):
-            await self.auth.confirmed_user(user, sid, tx)
-            values = payload.model_dump()
-            await self.db.user_preferences.update_one(
-                {"_id": user["_id"]}, {"$set": values}, upsert=True, session=tx
-            )
-            return values
-
-        return await self.auth.transaction(update)
-
-    async def create(self, email: str, password: str):
+    async def create(self, email: str, password: str, *, discoverable=True):
         email = email.strip().casefold()
         user = UserModel(
             _id=ObjectId(),
@@ -54,8 +35,18 @@ class AccountService:
             auth_version=0,
             auth_serial=0,
         ).model_dump(by_alias=True)
+
+        async def insert(tx):
+            await odm.insert_one(self.db, "users", user, session=tx)
+            await odm.insert_one(
+                self.db,
+                "social_preferences",
+                {"_id": user["_id"], "discoverable": discoverable},
+                session=tx,
+            )
+
         try:
-            await odm.insert_one(self.db, "users", user)
+            await self.auth.transaction(insert)
         except DuplicateKeyError as exc:
             raise AuthError(
                 409, "email_exists", "An account with this email already exists."
@@ -116,6 +107,10 @@ class AccountService:
             await self.db.user_preferences.delete_one({"_id": user["_id"]}, session=tx)
             await self.db.social_preferences.delete_one(
                 {"_id": user["_id"]}, session=tx
+            )
+            await self.db.user_blocks.delete_many(
+                {"$or": [{"blockerID": user["_id"]}, {"blockedID": user["_id"]}]},
+                session=tx,
             )
             await self.db.friendships.delete_many(
                 {"$or": [{"leftID": user["_id"]}, {"rightID": user["_id"]}]}, session=tx

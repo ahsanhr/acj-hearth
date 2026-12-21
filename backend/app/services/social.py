@@ -1,6 +1,7 @@
 """Consensual friendships and private, owner-sent board invitation inboxes."""
 
 import math
+import re
 from datetime import timedelta
 
 from bson import ObjectId
@@ -10,6 +11,7 @@ from app.core import odm
 from app.core.security import utcnow
 from app.schemas.social import SocialPreferences
 from app.services.auth import AuthError
+from app.services.blocking import blocked_lookup, require_not_blocked
 from app.services.resources import ResourceAccess, parse_id
 
 PAGE_SIZE = 20
@@ -72,12 +74,16 @@ async def search_people(database, identity, query, cursor=None):
         raise AuthError(
             422,
             "invalid_search",
-            "Enter a full display name (2–128 characters) or user ID.",
+            "Enter part of a display name (2–128 characters) or a full user ID.",
         )
     by_id = ObjectId.is_valid(query)
     match = {
         "disabled": False,
-        **({"_id": ObjectId(query)} if by_id else {"name": query}),
+        **(
+            {"_id": ObjectId(query)}
+            if by_id
+            else {"name": {"$regex": re.escape(query), "$options": "i"}}
+        ),
     }
     if by_id:
         if cursor:
@@ -101,14 +107,15 @@ async def search_people(database, identity, query, cursor=None):
         )
     pipeline.extend(
         [
-            {"$match": {"_id": {"$ne": actor}}},
+            blocked_lookup(actor),
+            {"$match": {"blocked": [], "_id": {"$ne": actor}}},
             {"$limit": PAGE_SIZE + 1},
             {"$project": {"name": 1}},
         ]
     )
     rows = await (
         await database.users.aggregate(
-            pipeline, collation={"locale": "en", "strength": 2}
+            pipeline, collation={"locale": "en", "strength": 2}, maxTimeMS=2000
         )
     ).to_list(length=PAGE_SIZE + 1)
     ids = [row["_id"] for row in rows[:PAGE_SIZE]]
@@ -162,6 +169,7 @@ async def send_friend_request(database, identity, target):
 
     async def send(tx):
         actor = await access.actor(identity, tx, referenced_users=(target,))
+        await require_not_blocked(database, actor, target, tx)
         if not (await preferences(database, target, tx))["allow_friend_requests"]:
             raise AuthError(
                 403, "requests_disabled", "This user is not accepting friend requests."
@@ -189,6 +197,7 @@ async def send_friend_request(database, identity, target):
             **key,
             "requestedBy": actor,
             "status": "pending",
+            "readAt": None,
             "createdAt": now,
             "updatedAt": now,
             "expiresAt": now + timedelta(days=30),
@@ -237,7 +246,13 @@ async def list_friends(database, identity, view="friends", cursor=None):
         person = people.get(row["rightID"] if row["leftID"] == actor else row["leftID"])
         if person:
             items.append(
-                {"id": str(row["_id"]), "person": person, "status": row["status"]}
+                {
+                    "id": str(row["_id"]),
+                    "person": person,
+                    "status": row["status"],
+                    "createdAt": row["createdAt"].isoformat(),
+                    "unread": view == "incoming" and row.get("readAt") is None,
+                }
             )
     return _page(items, rows)
 
@@ -260,6 +275,8 @@ async def respond_friend_request(database, identity, request_id, action):
             identity, tx, referenced_users=(other,) if action == "accept" else ()
         )
         row = await odm.find_one(database, "friendships", {"_id": rid}, session=tx)
+        if action == "accept":
+            await require_not_blocked(database, actor, other, tx)
         outgoing = row and row["requestedBy"] == actor
         if not row or outgoing != (action == "cancel"):
             raise AuthError(
@@ -327,6 +344,7 @@ async def remove_friend(database, identity, target):
 
 
 async def _allow_invitation(database, sender, recipient, tx):
+    await require_not_blocked(database, sender, recipient, tx)
     policy = (await preferences(database, recipient, tx))["board_invites"]
     if policy == "anyone":
         return
@@ -375,6 +393,7 @@ async def send_board_invitation(database, identity, board_id, target):
             "senderID": actor,
             "recipientID": target,
             "status": "pending",
+            "readAt": None,
             "createdAt": now,
             "updatedAt": now,
             "expiresAt": now + timedelta(days=7),
@@ -437,6 +456,8 @@ async def list_board_invitations(database, identity, direction="incoming", curso
                     "boardName": board["boardName"],
                     "person": person,
                     "expiresAt": row["expiresAt"].isoformat(),
+                    "createdAt": row["createdAt"].isoformat(),
+                    "unread": direction == "incoming" and row.get("readAt") is None,
                 }
             )
     return _page(items, rows)

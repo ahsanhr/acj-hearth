@@ -3,8 +3,8 @@ from typing import Literal
 from fastapi import APIRouter, Depends, Query, Request
 
 from app.api.deps import current_identity, get_database
-from app.schemas.social import PersonTarget, SocialPreferences
-from app.services import social
+from app.schemas.social import PersonTarget, SeenNotifications, SocialPreferences
+from app.services import blocking, notifications, social
 
 router = APIRouter()
 
@@ -125,3 +125,50 @@ async def respond_to_board_invitation(
     return await social.respond_board_invitation(
         database, identity, invitation_id, action
     )
+
+
+@router.get("/users/me/blocked")
+async def blocked_users(
+    cursor: str | None = None,
+    identity=Depends(current_identity),
+    database=Depends(get_database),
+):
+    return await blocking.list_blocks(database, identity, cursor)
+
+
+@router.post("/users/{user_id}/block")
+async def block_person(
+    user_id: str,
+    request: Request,
+    identity=Depends(current_identity),
+    database=Depends(get_database),
+):
+    _limit(request, identity, "blocks")
+    return await blocking.block_user(database, identity, user_id)
+
+
+@router.delete("/users/{user_id}/block")
+async def unblock_person(
+    user_id: str,
+    request: Request,
+    identity=Depends(current_identity),
+    database=Depends(get_database),
+):
+    _limit(request, identity, "blocks")
+    return await blocking.unblock_user(database, identity, user_id)
+
+
+@router.get("/social/notifications")
+async def notification_counts(
+    identity=Depends(current_identity), database=Depends(get_database)
+):
+    return await notifications.unread_counts(database, identity)
+
+
+@router.post("/social/notifications/read")
+async def read_notifications(
+    payload: SeenNotifications,
+    identity=Depends(current_identity),
+    database=Depends(get_database),
+):
+    return await notifications.mark_read(database, identity, payload)

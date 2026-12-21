@@ -33,6 +33,53 @@ export function createSocialPanel({ getUser, onJoined }) {
   status.setAttribute('aria-live', 'polite');
   root.append(error, status);
 
+  const seen = new Map();
+  const rowMetadata = new WeakMap();
+  let readTimer = null;
+  let reading = false;
+  async function flushSeen() {
+    if (reading || !seen.size || !getUser()) return;
+    const current = version;
+    const actor = getUser();
+    const entries = [...seen.entries()].slice(0, 100);
+    const payload = { friend_requests: [], board_invitations: [] };
+    for (const [, item] of entries) payload[item.type].push({ id: item.id, createdAt: item.createdAt });
+    reading = true;
+    try {
+      await api('/social/notifications/read', { method: 'POST', body: payload });
+      if (current !== version || actor !== getUser()) return;
+      for (const [key, value] of entries) if (seen.get(key) === value) seen.delete(key);
+      window.dispatchEvent(new Event('socialchanged'));
+    } catch {
+      // Read receipts are retryable; keep the unread badge until they persist.
+    } finally {
+      reading = false;
+      if (seen.size && getUser()) readTimer = setTimeout(flushSeen, 2000);
+    }
+  }
+  const observer = new IntersectionObserver((entries) => {
+    for (const entry of entries) {
+      const item = rowMetadata.get(entry.target);
+      if (!entry.isIntersecting || !entry.target.isConnected || !getUser() || !item?.unread || document.hidden) continue;
+      seen.set(`${item.type}:${item.id}`, item);
+      observer.unobserve(entry.target);
+    }
+    if (seen.size) { clearTimeout(readTimer); readTimer = setTimeout(flushSeen, 100); }
+  }, { threshold: 0.2 });
+
+  function blockButton(person) {
+    return button('Block user', (event) => {
+      if (!window.confirm(`Block ${person.name}? Friend requests and invitations stop in both directions. Existing shared boards stay unchanged.`)) return;
+      run(event.currentTarget, async (active) => {
+        await api(`/users/${person.id}/block`, { method: 'POST' });
+        if (!active()) return;
+        document.querySelectorAll('#view-account .people-search-results').forEach((list) => list.replaceChildren());
+        status.textContent = 'User blocked. Existing shared boards stay unchanged.';
+        await refresh();
+      });
+    });
+  }
+
   async function run(container, work) {
     const actor = getUser();
     const current = version;
@@ -140,29 +187,49 @@ export function createSocialPanel({ getUser, onJoined }) {
     more.hidden = true;
     const retry = button('Retry', () => run(retry, () => load(loaded)));
     retry.hidden = true;
-    async function load(append = false) {
+    async function load(append = false, quiet = false) {
       const actor = getUser();
       const current = version;
       const requestSequence = ++sequence;
-      message.textContent = 'Loading…';
+      const active = () => actor === getUser() && current === version && requestSequence === sequence;
+      if (!quiet) message.textContent = 'Loading…';
       retry.hidden = true;
       try {
-        const page = await api(`${path}${append && cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`);
-        if (actor !== getUser() || current !== version || requestSequence !== sequence) return;
-        if (!append) list.replaceChildren();
-        const known = new Set([...list.children].map((row) => row.dataset.id));
-        for (const item of page.items) {
-          if (known.has(item.id)) continue;
-          const row = render(item);
-          row.dataset.id = item.id;
-          list.append(row);
+        const target = quiet ? list.children.length : 0;
+        let page = await api(`${path}${append && cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`);
+        if (!active()) return;
+        const items = [...page.items];
+        while (quiet && page.nextCursor && items.length < target) {
+          page = await api(`${path}&cursor=${encodeURIComponent(page.nextCursor)}`);
+          if (!active()) return;
+          items.push(...page.items);
         }
+        const existing = new Map([...list.children].map((row) => [row.dataset.id, row]));
+        const desired = append ? [...list.children] : [];
+        for (const item of items) {
+          const key = JSON.stringify({ ...item, unread: undefined });
+          let row = existing.get(item.id);
+          if (append && row) continue;
+          if (!row || row.dataset.renderKey !== key) row = render(item);
+          row.dataset.id = item.id;
+          row.dataset.renderKey = key;
+          row.classList.toggle('unread', Boolean(item.unread));
+          desired.push(row);
+          const type = id === 'friend-requests' ? 'friend_requests' : id === 'board-invitations' ? 'board_invitations' : null;
+          if (type && item.unread && item.createdAt) {
+            rowMetadata.set(row, { ...item, type });
+            observer.observe(row);
+          } else { observer.unobserve(row); rowMetadata.delete(row); }
+        }
+        const retained = new Set(desired);
+        for (const row of [...list.children]) if (!retained.has(row)) { observer.unobserve(row); row.remove(); }
+        desired.forEach((row, index) => { if (list.children[index] !== row) list.insertBefore(row, list.children[index] || null); });
         cursor = page.nextCursor;
         loaded = true;
         more.hidden = !cursor;
         message.textContent = list.children.length ? '' : 'Nothing here yet.';
       } catch (failure) {
-        if (actor !== getUser() || current !== version || requestSequence !== sequence) return;
+        if (!active()) return;
         message.textContent = failure.message || 'Could not load this section.';
         retry.hidden = false;
       }
@@ -172,8 +239,9 @@ export function createSocialPanel({ getUser, onJoined }) {
     root.append(section);
   }
 
-  async function refresh() {
-    await Promise.all(groups.map((item) => item.load()));
+  async function refresh(quiet = false) {
+    await Promise.all(groups.map((item) => item.load(false, quiet)));
+    if (!quiet) window.dispatchEvent(new Event('socialchanged'));
   }
 
   function friendRow(item, view) {
@@ -200,6 +268,7 @@ export function createSocialPanel({ getUser, onJoined }) {
         })));
       }
     }
+    row.append(blockButton(item.person));
     return row;
   }
 
@@ -217,6 +286,7 @@ export function createSocialPanel({ getUser, onJoined }) {
         if (action === 'accept' && active()) await onJoined(result.boardID);
       })));
     }
+    row.append(blockButton(item.person));
     return row;
   }
 
@@ -224,7 +294,7 @@ export function createSocialPanel({ getUser, onJoined }) {
     const wrapper = node('section');
     const form = node('form');
     form.className = 'profile-form';
-    const label = node('label', inviteBoard ? 'Find someone to invite by exact name or user ID' : 'Find people by exact name or user ID');
+    const label = node('label', inviteBoard ? 'Find someone to invite by name or user ID' : 'Find people by name or user ID');
     const query = node('input');
     query.type = 'search';
     query.required = true;
@@ -274,6 +344,7 @@ export function createSocialPanel({ getUser, onJoined }) {
             await refresh();
           })));
         }
+        row.append(blockButton(person));
         results.append(row);
       }
       cursor = page.nextCursor;
@@ -292,10 +363,20 @@ export function createSocialPanel({ getUser, onJoined }) {
   }
 
   root.append(node('h3', 'Find friends'), searchForm());
-  root.append(button('Refresh friends and invitations', () => run(root, refresh)));
-  const explanation = node('p', 'Requests appear here. Refresh or reopen your profile to check for updates.');
+  root.append(button('Refresh friends and invitations', () => run(root, () => refresh())));
+  const explanation = node('p', 'New requests update automatically while the app is visible. Requests are marked read when viewed.');
   explanation.className = 'profile-help';
   root.append(explanation);
+  group('Blocked users', 'blocked-users', '/users/me/blocked?view=blocked', (item) => {
+    const row = node('li');
+    row.append(personLabel(item.person), button('Unblock user', () => run(row, async (active) => {
+      await api(`/users/${item.person.id}/block`, { method: 'DELETE' });
+      if (!active()) return;
+      status.textContent = 'User unblocked. Friendships and old invitations were not restored.';
+      await refresh();
+    })));
+    return row;
+  });
   group('Friends', 'friends-list', '/friends?view=friends', (item) => friendRow(item, 'friends'));
   group('Incoming friend requests', 'friend-requests', '/friends?view=incoming', (item) => friendRow(item, 'incoming'));
   group('Sent friend requests', 'sent-friend-requests', '/friends?view=outgoing', (item) => friendRow(item, 'outgoing'));
@@ -304,6 +385,9 @@ export function createSocialPanel({ getUser, onJoined }) {
 
   function clear() {
     version += 1;
+    observer.disconnect();
+    seen.clear();
+    clearTimeout(readTimer);
     for (const item of groups) item.clear();
     root.querySelectorAll('input[type=search]').forEach((input) => { input.value = ''; });
     root.querySelectorAll('.people-search-results').forEach((list) => list.replaceChildren());
@@ -311,5 +395,5 @@ export function createSocialPanel({ getUser, onJoined }) {
     status.textContent = '';
   }
 
-  return { load: () => { clear(); loadSettings(); refresh(); }, clear, inviteSection: searchForm };
+  return { load: () => { clear(); loadSettings(); refresh(); }, clear, inviteSection: searchForm, refreshQuietly: () => refresh(true) };
 }

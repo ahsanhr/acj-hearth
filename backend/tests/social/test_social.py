@@ -100,6 +100,7 @@ def test_search_disambiguates_ids_hides_email_and_respects_discovery(api, accoun
         "discoverable": True,
         "allow_friend_requests": True,
         "board_invites": "friends",
+        "onboarding_completed": False,
     }
     assert (
         http.patch(

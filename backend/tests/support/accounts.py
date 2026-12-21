@@ -27,6 +27,11 @@ COLLECTIONS = (
     "todo_lists",
     "tasks",
     "messages",
+    "social_preferences",
+    "board_preferences",
+    "friendships",
+    "direct_board_invitations",
+    "user_blocks",
 )
 
 

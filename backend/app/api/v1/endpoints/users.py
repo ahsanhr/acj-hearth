@@ -3,7 +3,6 @@ from fastapi.responses import HTMLResponse
 
 from app.api.deps import current_identity, get_account_service, get_auth_service
 from app.api.v1.endpoints.auth import clear_refresh_cookie, public_user
-from app.schemas.preferences import AccountPreferences
 from app.schemas.user import (
     AccountPatch,
     PasswordConfirmation,
@@ -42,30 +41,17 @@ async def create_account(
         request.client.host if request.client else "unknown",
         settings.AUTH_REGISTER_IP_LIMIT,
     )
-    user = await service.create(str(payload.email), payload.password.get_secret_value())
+    user = await service.create(
+        str(payload.email),
+        payload.password.get_secret_value(),
+        discoverable=payload.discoverable,
+    )
     return public_user(user)
 
 
 @router.get("/me", response_model=UserPublic)
 async def me(identity=Depends(current_identity)):
     return public_user(identity[0])
-
-
-@router.get("/me/preferences", response_model=AccountPreferences)
-async def get_preferences(
-    identity=Depends(current_identity), service=Depends(get_account_service)
-):
-    return await service.get_preferences(identity[0])
-
-
-@router.patch("/me/preferences", response_model=AccountPreferences)
-async def update_preferences(
-    payload: AccountPreferences,
-    identity=Depends(current_identity),
-    service=Depends(get_account_service),
-):
-    user, session = identity
-    return await service.update_preferences(user, session["session_id"], payload)
 
 
 @router.patch("/me", response_model=UserPublic)

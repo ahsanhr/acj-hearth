@@ -40,7 +40,7 @@ pytestmark = pytest.mark.regression
 def test_request_and_public_schemas_allow_only_agreed_fields():
     assert set(UserPublic.model_fields) == PUBLIC_FIELDS
     expected_inputs = {
-        Registration: {"email", "password"},
+        Registration: {"email", "password", "discoverable"},
         AccountPatch: {"name", "email", "new_password", "current_password"},
         PasswordConfirmation: {"current_password"},
         MessageUpdate: {"message"},

@@ -12,7 +12,7 @@ from pymongo.errors import DuplicateKeyError
 from app.core.database import close_database_connection, db
 from app.models.user import UserModel
 
-LATEST_SCHEMA_VERSION = 2
+LATEST_SCHEMA_VERSION = 3
 _LOCK_LEASE = timedelta(minutes=2)
 
 
@@ -89,7 +89,22 @@ async def _migration_v2(database):
     )
 
 
-MIGRATIONS = ((1, _migration_v1), (2, _migration_v2))
+async def _migration_v3(database):
+    await database.user_blocks.create_index(
+        [("blockerID", 1), ("blockedID", 1)], unique=True
+    )
+    await database.user_blocks.create_index([("blockerID", 1), ("_id", 1)])
+    await database.user_blocks.create_index("blockedID")
+    for field in ("leftID", "rightID"):
+        await database.friendships.create_index(
+            [(field, 1), ("status", 1), ("readAt", 1)]
+        )
+    await database.direct_board_invitations.create_index(
+        [("recipientID", 1), ("status", 1), ("readAt", 1)]
+    )
+
+
+MIGRATIONS = ((1, _migration_v1), (2, _migration_v2), (3, _migration_v3))
 
 
 async def _acquire_lock(database, owner, timeout=300):
