@@ -92,7 +92,12 @@ async def block_user(database, identity, target):
             )
         left, right = sorted((uid, target))
         await database.friendships.update_many(
-            {"leftID": left, "rightID": right},
+            # Keep declined/cancelled history (and its re-request cooldown) intact.
+            {
+                "leftID": left,
+                "rightID": right,
+                "status": {"$in": ["pending", "accepted"]},
+            },
             {
                 "$set": {
                     "status": "removed",
