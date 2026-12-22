@@ -136,14 +136,26 @@ async def _retry(auth, operation):
             await asyncio.sleep(0.01 * (attempt + 1))
 
 
-async def _ids(collection, last):
-    rows = (
-        await collection.find({"_id": {"$gt": last}} if last else {}, {"_id": 1})
+async def _user_batch(database, last):
+    """Next bounded batch of canonical ``(_id, name)`` pairs (read-only)."""
+    return (
+        await database.users.find({"_id": {"$gt": last}} if last else {}, {"name": 1})
         .sort("_id", 1)
         .limit(REBUILD_BATCH)
         .to_list(length=REBUILD_BATCH)
     )
-    return [row["_id"] for row in rows]
+
+
+async def _search_rows(database, ids):
+    """Current ``user_search`` rows for one batch of ids, in ONE bounded query."""
+    rows = (
+        await database[COLLECTION].find({"_id": {"$in": ids}}).to_list(length=len(ids))
+    )
+    return {row["_id"]: row for row in rows}
+
+
+def _valid_name(name) -> bool:
+    return isinstance(name, str) and bool(name.strip())
 
 
 async def _orphan_ids(database, last):
@@ -180,12 +192,19 @@ async def _orphan_ids(database, last):
 async def rebuild_search(database) -> dict:
     """Idempotently rebuild ``user_search`` from current users.
 
-    Memory is bounded (``REBUILD_BATCH`` ids at a time). Each user is handled in
-    its own ``AuthService.transaction`` that reads the latest user and writes
-    the row, so a concurrent create/rename (which writes the same row in its own
-    transaction) conflicts and is retried rather than overwritten with stale
-    data. Renames made by old binaries do not write ``user_search``; run this
-    again after they are gone. Orphan rows (deleted users) are removed.
+    Memory is bounded (``REBUILD_BATCH`` users and their rows at a time). Per
+    batch, one non-transactional preflight compares each expected projection
+    (computed locally) with the stored row; rows that are already exact need no
+    transaction and no write. Only stale/missing rows (or rows for users without
+    a usable name) get their own ``AuthService.transaction`` that re-reads the
+    latest user and then writes/deletes, so a concurrent create/rename/delete
+    conflicts and is retried rather than overwritten with stale preflight data.
+    Canonical users are never modified. Renames made by old binaries do not
+    write ``user_search``; run this again after they are gone. Orphan rows
+    (deleted users) are removed.
+
+    ``written`` counts actual projection replacements (not rows checked), so an
+    idempotent rerun reports ``written=0``. ``removed`` counts deleted rows.
     """
     from app.services.auth import AuthService
 
@@ -196,11 +215,11 @@ async def rebuild_search(database) -> dict:
     async def sync(uid, tx):
         user = await database.users.find_one({"_id": uid}, {"name": 1}, session=tx)
         name = user.get("name") if user else None
-        if isinstance(name, str) and name.strip():
+        if _valid_name(name):
             await write_search(database, uid, name, tx)
-            return True
+            return "written"
         await delete_search(database, uid, tx)
-        return False
+        return "removed"
 
     async def orphan(uid, tx):
         if await database.users.find_one({"_id": uid}, {"_id": 1}, session=tx):
@@ -209,9 +228,19 @@ async def rebuild_search(database) -> dict:
         return True
 
     last = None
-    while ids := await _ids(database.users, last):
-        for uid in ids:
-            if await _retry(auth, lambda tx, uid=uid: sync(uid, tx)):
+    while users := await _user_batch(database, last):
+        ids = [user["_id"] for user in users]
+        existing = await _search_rows(database, ids)
+        for user in users:
+            uid, name = user["_id"], user.get("name")
+            row = existing.get(uid)
+            if _valid_name(name):
+                if row == {"_id": uid, **search_fields(name)}:
+                    continue  # Fresh: no transaction, no write.
+            elif row is None:
+                continue  # Nothing to project and nothing to delete.
+            outcome = await _retry(auth, lambda tx, uid=uid: sync(uid, tx))
+            if outcome == "written":
                 written += 1
             else:
                 removed += 1

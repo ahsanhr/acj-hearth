@@ -197,11 +197,22 @@ class FakeCollection:
     def __init__(self, rows=()):
         self.rows = {row["_id"]: dict(row) for row in rows}
         self.replaced = []
+        self.finds = []  # every find() query, to assert bounded/batched reads
+        self.after_find = None  # hook simulating a race after a preflight read
 
     def find(self, query=None, projection=None):
-        gt = (query or {}).get("_id", {}).get("$gt")
-        rows = [r for k, r in self.rows.items() if gt is None or k > gt]
-        return FakeCursor([dict(r) for r in rows])
+        self.finds.append(query)
+        cond = (query or {}).get("_id", {})
+        gt, members = cond.get("$gt"), cond.get("$in")
+        rows = [
+            r
+            for k, r in self.rows.items()
+            if (gt is None or k > gt) and (members is None or k in members)
+        ]
+        snapshot = FakeCursor([dict(r) for r in rows])
+        if self.after_find:
+            self.after_find()
+        return snapshot
 
     async def find_one(self, query, projection=None, session=None):
         row = self.rows.get(query["_id"])
@@ -291,12 +302,124 @@ async def test_rebuild_is_idempotent_current_and_removes_orphans(fake_auth):
     )
     first = await name_search.rebuild_search(database)
     snapshot = {k: dict(v) for k, v in database.user_search.rows.items()}
+    fake_auth.clear()
+    database.user_search.replaced.clear()
     second = await name_search.rebuild_search(database)
     assert first == {"written": 2, "removed": 1}
-    assert second == {"written": 2, "removed": 0}
+    assert second == {"written": 0, "removed": 0}
+    assert fake_auth == [] and database.user_search.replaced == []
     assert set(snapshot) == {a, b}
     assert snapshot[a] == {"_id": a, **search_fields("Alice")}
     assert database.user_search.rows == snapshot
+
+
+def _fresh_database(count, name="User"):
+    uids = [ObjectId() for _ in range(count)]
+    database = _search_database(
+        [{"_id": u, "name": f"{name}{i}"} for i, u in enumerate(uids)],
+        [{"_id": u, **search_fields(f"{name}{i}")} for i, u in enumerate(uids)],
+    )
+    return uids, database
+
+
+@pytest.mark.asyncio
+async def test_fresh_rows_need_no_transactions_or_writes(fake_auth):
+    _, database = _fresh_database(7)
+    before = {k: dict(v) for k, v in database.user_search.rows.items()}
+    users_before = {k: dict(v) for k, v in database.users.rows.items()}
+    result = await name_search.rebuild_search(database)
+    assert result == {"written": 0, "removed": 0}
+    assert fake_auth == []
+    assert database.user_search.replaced == []
+    assert database.user_search.rows == before
+    assert database.users.rows == users_before  # canonical users untouched
+
+
+@pytest.mark.asyncio
+async def test_one_changed_row_needs_exactly_one_transaction(fake_auth):
+    uids, database = _fresh_database(6)
+    database.user_search.rows[uids[3]]["search_grams"] = ["zz"]  # stale projection
+    result = await name_search.rebuild_search(database)
+    assert result == {"written": 1, "removed": 0}
+    assert len(fake_auth) == 1
+    assert database.user_search.replaced == [uids[3]]
+    assert database.user_search.rows[uids[3]] == {
+        "_id": uids[3],
+        **search_fields("User3"),
+    }
+
+
+@pytest.mark.asyncio
+async def test_missing_and_extra_field_rows_are_replaced(fake_auth):
+    uids, database = _fresh_database(3)
+    del database.user_search.rows[uids[0]]
+    database.user_search.rows[uids[1]]["legacy"] = True
+    result = await name_search.rebuild_search(database)
+    assert result == {"written": 2, "removed": 0}
+    assert len(fake_auth) == 2
+    assert "legacy" not in database.user_search.rows[uids[1]]
+
+
+@pytest.mark.asyncio
+async def test_unusable_user_name_deletes_row_only_when_present(fake_auth):
+    bad_with_row, bad_without = ObjectId(), ObjectId()
+    database = _search_database(
+        [{"_id": bad_with_row, "name": "  "}, {"_id": bad_without}],
+        [_row(bad_with_row)],
+    )
+    result = await name_search.rebuild_search(database)
+    assert result == {"written": 0, "removed": 1}
+    assert len(fake_auth) == 1 and not database.user_search.rows
+
+
+@pytest.mark.asyncio
+async def test_concurrent_rename_after_preflight_uses_newest_value(fake_auth):
+    uids, database = _fresh_database(3)
+    target = uids[1]
+    database.users.rows[target]["name"] = "Renamed Once"  # makes the row stale
+
+    def rename_again():
+        database.users.rows[target]["name"] = "Renamed Twice"
+        database.user_search.after_find = None
+
+    database.user_search.after_find = rename_again
+    result = await name_search.rebuild_search(database)
+    assert result == {"written": 1, "removed": 0}
+    assert database.user_search.rows[target] == {
+        "_id": target,
+        **search_fields("Renamed Twice"),
+    }
+
+
+@pytest.mark.asyncio
+async def test_concurrent_delete_after_preflight_removes_row(fake_auth):
+    uids, database = _fresh_database(2)
+    target = uids[0]
+    database.users.rows[target]["name"] = "Changed"
+
+    def delete_user():
+        database.users.rows.pop(target)
+        database.user_search.after_find = None
+
+    database.user_search.after_find = delete_user
+    result = await name_search.rebuild_search(database)
+    assert result == {"written": 0, "removed": 1}
+    assert target not in database.user_search.rows
+
+
+@pytest.mark.asyncio
+async def test_user_scan_and_row_preflight_are_bounded_batches(fake_auth, monkeypatch):
+    monkeypatch.setattr(name_search, "REBUILD_BATCH", 3)
+    uids, database = _fresh_database(8)
+    result = await name_search.rebuild_search(database)
+    assert result == {"written": 0, "removed": 0} and fake_auth == []
+    # 8 users / batch of 3 -> 3 full-or-partial batches plus the empty final one.
+    assert len(database.users.finds) == 4
+    # One $in preflight per non-empty batch, never per user, and never unbounded.
+    preflights = database.user_search.finds
+    assert len(preflights) == 3
+    assert all(len(q["_id"]["$in"]) <= 3 for q in preflights)
+    assert [i for q in preflights for i in q["_id"]["$in"]] == sorted(uids)
 
 
 @pytest.mark.asyncio
@@ -305,12 +428,15 @@ async def test_orphan_cleanup_opens_transactions_only_for_orphans(fake_auth):
     orphans = [ObjectId() for _ in range(3)]
     database = _search_database(
         [{"_id": u, "name": "User"} for u in valid],
-        [_row(u) for u in [*valid, *orphans]],
+        [
+            *({"_id": u, **search_fields("User")} for u in valid),
+            *(_row(u) for u in orphans),
+        ],
     )
     result = await name_search.rebuild_search(database)
-    assert result == {"written": 5, "removed": 3}
-    # One sync transaction per user, one deletion transaction per orphan only.
-    assert len(fake_auth) == len(valid) + len(orphans)
+    assert result == {"written": 0, "removed": 3}
+    # Fresh users need nothing; one deletion transaction per orphan only.
+    assert len(fake_auth) == len(orphans)
     assert set(database.user_search.rows) == set(valid)
 
 
@@ -372,6 +498,7 @@ async def test_rebuild_retries_duplicate_key_boundedly(monkeypatch):
     assert result["written"] == 1 and len(attempts) >= 3
 
     attempts.clear()
+    database.user_search.rows.clear()  # Force a missing row; fresh rows skip writes.
 
     class Always(Auth):
         async def transaction(self, operation):
