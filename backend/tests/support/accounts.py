@@ -27,6 +27,13 @@ COLLECTIONS = (
     "todo_lists",
     "tasks",
     "messages",
+    "social_preferences",
+    "board_preferences",
+    "friendships",
+    "direct_board_invitations",
+    "user_blocks",
+    # Rollback snapshots must prove derived search rows move with their account.
+    "user_search",
 )
 
 
@@ -43,6 +50,34 @@ def create_account(http, db, email="alice@example.com", password=PASSWORD):
         "refresh": http.cookies.get(COOKIE_NAME),
         "password": password,
     }
+
+
+def seed_search_row(http, db, user_id, name):
+    """Upsert the private user_search row (never a users field) for a raw seed."""
+    from app.core.name_search import search_fields
+
+    call(
+        http,
+        db.user_search.replace_one,
+        {"_id": user_id},
+        {"_id": user_id, **search_fields(name)},
+        upsert=True,
+    )
+
+
+def seed_name(http, db, account, name):
+    """Seed a display name and keep its separate user_search row consistent.
+
+    Fixtures that bypass AccountService must maintain user_search exactly as a
+    rename would; derived fields are never written to the canonical users row.
+    """
+    call(
+        http,
+        db.users.update_one,
+        {"_id": account["user"]["_id"]},
+        {"$set": {"name": name}},
+    )
+    seed_search_row(http, db, account["user"]["_id"], name)
 
 
 def mutate(http, method="PATCH", payload=None, account=None):

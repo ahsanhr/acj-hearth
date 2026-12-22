@@ -1,14 +1,16 @@
 from fastapi import APIRouter, Depends, status
 
 from app.api.deps import current_identity, get_database
-from app.schemas.board import BoardCreate
+from app.schemas.board import BoardCreate, BoardUpdate
 from app.schemas.invitation import InvitationAccept
 from app.services.board import (
     create_board,
     get_all_boards,
     get_board,
     get_board_page,
+    get_board_settings,
     get_board_snapshot,
+    update_board,
 )
 from app.services.board_invitation import (
     accept_board_invitation,
@@ -18,6 +20,15 @@ from app.services.board_invitation import (
 )
 
 router = APIRouter()
+
+
+@router.get("/{board_id}/settings")
+async def board_settings(
+    board_id: str,
+    identity=Depends(current_identity),
+    database=Depends(get_database),
+):
+    return await get_board_settings(board_id, identity=identity, database=database)
 
 
 @router.get("/page")
@@ -72,6 +83,16 @@ async def add_board(
     database=Depends(get_database),
 ):
     return await create_board(board, identity=identity, database=database)
+
+
+@router.patch("/{board_id}")
+async def edit_board(
+    board_id: str,
+    changes: BoardUpdate,
+    identity=Depends(current_identity),
+    database=Depends(get_database),
+):
+    return await update_board(board_id, changes, identity=identity, database=database)
 
 
 @router.post(

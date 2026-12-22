@@ -121,12 +121,19 @@ def test_non_owner_cannot_generate_invitation(api, account):
         json={
             "boardName": "Private Board",
             "createdBy": owner_id,
-            "members": [str(other["user"]["_id"])],
+            "members": [],
         },
         headers=account["headers"],
     )
     assert response.status_code == 201, response.text
     board_id = response.json()["_id"]
+
+    call(
+        http,
+        db.boards.update_one,
+        {"_id": ObjectId(board_id)},
+        {"$addToSet": {"members": other["user"]["_id"]}},
+    )
 
     # A board member who isn't the creator tries to invite someone.
     invitation = http.post(

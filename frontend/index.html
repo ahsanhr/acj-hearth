@@ -25,6 +25,8 @@
                     <input id="invitation-link" readonly />
                 </label>
                 <span class="nav-user">Welcome, <button id="navbar-user-display-name" type="button" aria-haspopup="dialog"></button>!</span>
+                <button id="btn-notifications" class="pill-btn" type="button">Notifications <span id="notification-count" hidden></span></button>
+                <span id="notification-status" class="profile-help" role="status"></span>
                 <button id="btn-logout" class="pill-btn" type="button">Log out</button>
             </nav>
             <p id="app-error" class="error" role="alert" hidden></p>
@@ -66,6 +68,7 @@
     <dialog id="modal-view">
         <div class="pin pin-red"></div>
         <p id="auth-error" class="error" role="alert" hidden></p>
+        <p id="auth-status" role="status" aria-live="polite"></p>
         <section id="view-welcome">
             <h1>Welcome to Hearth!</h1>
             <h2>hearth is a shared productivity made fun and simple!</h2>
@@ -103,6 +106,8 @@
             <label for="signup-password">password:</label>
             <input type="password" id="signup-password" name="password" required minlength="15" maxlength="128" autocomplete="new-password" />
             <p>Use 15–128 characters, including a digit and a symbol.</p>
+            <p class="profile-help">Name discovery is enabled by default: signed-in users can find your display name and permanent ID. Your email stays private. You can opt out now or change this later in your profile.</p>
+            <label class="profile-checkbox" for="signup-discoverable"><input id="signup-discoverable" type="checkbox" checked /> Let people find me by name</label>
             <div class="button-row">
               <button type="submit" class="pill-btn submit-btn">enter</button>
               <button type="button" id="btn-signup-back-welcome" class="pill-btn">back</button>
@@ -110,13 +115,49 @@
 
           </form>
         </section>
+        <section id="view-onboarding" hidden>
+            <h1>Your privacy choices</h1>
+            <form id="form-onboarding" class="profile-form">
+                <p class="profile-help">Name discovery starts enabled unless you opted out at signup. People who are signed in can search your name and see your permanent user ID. Your email is private. You can change these choices any time in your profile.</p>
+                <label class="profile-checkbox" for="onboarding-discoverable"><input id="onboarding-discoverable" type="checkbox" /> Let people find me by name</label>
+                <label for="onboarding-board-policy">Who can send me board invitations?</label>
+                <select id="onboarding-board-policy"><option value="friends">Friends only</option><option value="anyone">Anyone</option><option value="nobody">Nobody</option></select>
+                <p class="profile-help">Every board invitation needs your acceptance before you join.</p>
+                <p id="onboarding-status" role="status"></p>
+                <button type="submit" class="pill-btn" id="btn-onboarding-save" disabled>Save and continue</button>
+                <button type="button" class="pill-btn" id="btn-onboarding-retry" hidden>Retry loading choices</button>
+            </form>
+        </section>
         <section id="view-account" hidden>
             <h1 id="account-user-display-name"></h1>
-            <h2>Boards</h2>
-            <ul id="account-boards"></ul>
+            <p id="account-status" role="status" aria-live="polite"></p>
+            <label class="profile-id" for="account-user-id">Your permanent user ID
+                <input id="account-user-id" readonly />
+            </label>
+            <p class="profile-help">Your ID stays the same when you change your name, email, or password.</p>
+            <h2>Account details</h2>
+            <form id="form-account" class="profile-form">
+                <label for="account-name">Display name</label>
+                <input id="account-name" required maxlength="128" autocomplete="name" />
+                <label for="account-email">Email</label>
+                <input id="account-email" type="email" required autocomplete="email" />
+                <label for="account-new-password">New password (optional)</label>
+                <input id="account-new-password" type="password" minlength="15" maxlength="128" autocomplete="new-password" />
+                <p class="profile-help">Use 15–128 characters, including a digit and a symbol. Changing your email or password signs you out of all sessions.</p>
+                <label for="account-confirm-password">Confirm new password</label>
+                <input id="account-confirm-password" type="password" maxlength="128" autocomplete="new-password" />
+                <label for="account-current-password">Current password to save changes</label>
+                <input id="account-current-password" type="password" required maxlength="4096" autocomplete="current-password" />
+                <button class="pill-btn" type="submit">Save account details</button>
+            </form>
+            <h2>Friends and invitation inbox</h2>
+            <div id="social-panel"></div>
+            <h2>Your boards</h2>
+            <ul id="account-boards" class="profile-boards"></ul>
             <p id="account-boards-empty" hidden>You’re not part of any boards yet.</p>
+            <button type="button" id="btn-account-load-boards" class="pill-btn" hidden>Load more boards</button>
             <div class="button-row">
-                <button type="button" id="btn-account-back" class="pill-btn" autofocus>Back</button>
+                <button type="button" id="btn-account-back" class="pill-btn">Back</button>
             </div>
         </section>
     </dialog>

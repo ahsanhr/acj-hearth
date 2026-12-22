@@ -125,7 +125,9 @@ On the server, `deploy.sh` is root-owned at
 `/opt/hearth/app/deploy/ec2/deploy.sh`. It takes only a validated image tag,
 locks `/opt/hearth/deploy.lock`, pulls both images before changing containers,
 runs backward-compatible versioned migrations before changing containers,
-and checks database readiness plus frontend/API responses. On failure it
+reconciles the separate name-search projection after replacing old writers,
+and checks database readiness plus frontend/API responses. A failed search
+reconciliation also restores the previous image pair. On failure it
 restores the previous image pair and returns a failing deployment result.
 Deployments are serialized, and superseded commits are skipped. Expect a brief
 Hearth restart during updates; the knowledge-graph services are not restarted.
@@ -140,7 +142,9 @@ Image rollback does not undo database changes; future migrations must remain
 compatible with the previous application version.
 
 CI updates application images, not its own privileged host script or Compose
-configuration. An administrator must review and install changes to `deploy.sh`,
+configuration. This change updates `deploy.sh` to run name reconciliation after
+rollout; install the updated host script before merging the application change.
+An administrator must review and install changes to `deploy.sh`,
 `compose.yaml`, IAM policies, or the SSM document separately. The GitHub-to-production flow has passed on `main` through image publishing,
 SSM rollout, and instance-local health checks. Public HTTPS requires restoring
 the missing Hearth routes in the separate shared proxy; that approval is pending.

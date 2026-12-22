@@ -37,6 +37,8 @@ def validate_new_password(value: SecretStr) -> SecretStr:
 
 
 class Registration(Credentials):
+    discoverable: bool = Field(default=True, strict=True)
+
     @field_validator("password")
     @classmethod
     def password_policy(cls, value):

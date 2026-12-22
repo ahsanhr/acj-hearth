@@ -1,7 +1,7 @@
 """Blueprint schemas used to build database-scoped Beanie Document families."""
 
 from datetime import date, datetime
-from typing import Any
+from typing import Any, Literal
 
 from beanie import Document, PydanticObjectId
 from pydantic import ConfigDict, Field, create_model, field_validator, model_validator
@@ -35,6 +35,78 @@ class InvitationRecord(Document):
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
 
 
+class SocialPreferencesRecord(Document):
+    discoverable: bool = Field(default=True, strict=True)
+    allow_friend_requests: bool = Field(default=True, strict=True)
+    board_invites: Literal["friends", "anyone", "nobody"] = "friends"
+    onboarding_completed: bool = Field(default=False, strict=True)
+
+
+class BoardPreferencesRecord(Document):
+    allowInviteLinks: bool = Field(default=True, strict=True)
+
+
+class FriendshipRecord(Document):
+    leftID: PydanticObjectId
+    rightID: PydanticObjectId
+    requestedBy: PydanticObjectId
+    status: Literal["pending", "accepted", "declined", "cancelled", "removed"]
+    createdAt: datetime
+    updatedAt: datetime
+    expiresAt: datetime | None = None
+    readAt: datetime | None = None
+
+    @model_validator(mode="after")
+    def canonical_pair(self):
+        if self.leftID >= self.rightID or self.requestedBy not in {
+            self.leftID,
+            self.rightID,
+        }:
+            raise ValueError(
+                "A friendship requires a sorted, distinct participant pair"
+            )
+        if self.status == "pending" and self.expiresAt is None:
+            raise ValueError("Pending friend requests require an expiry")
+        return self
+
+
+class DirectInvitationRecord(Document):
+    boardID: PydanticObjectId
+    senderID: PydanticObjectId
+    recipientID: PydanticObjectId
+    status: Literal["pending", "accepted", "declined", "cancelled"]
+    createdAt: datetime
+    updatedAt: datetime
+    expiresAt: datetime
+    readAt: datetime | None = None
+
+    @model_validator(mode="after")
+    def distinct_participants(self):
+        if self.senderID == self.recipientID:
+            raise ValueError("Board invitations require distinct sender and recipient")
+        return self
+
+
+class UserBlockRecord(Document):
+    blockerID: PydanticObjectId
+    blockedID: PydanticObjectId
+    createdAt: datetime
+
+    @model_validator(mode="after")
+    def distinct_people(self):
+        if self.blockerID == self.blockedID:
+            raise ValueError("An account cannot block itself")
+        return self
+
+
+class UserSearchRecord(Document):
+    """Private name projection kept outside the canonical account record."""
+
+    name: str
+    search_name: str
+    search_grams: list[str]
+
+
 _DTO_BLUEPRINTS = {
     "users": UserModel,
     "boards": Board,
@@ -43,6 +115,12 @@ _DTO_BLUEPRINTS = {
     "messages": Message,
     "sessions": SessionRecord,
     "board_invitations": InvitationRecord,
+    "board_preferences": BoardPreferencesRecord,
+    "social_preferences": SocialPreferencesRecord,
+    "friendships": FriendshipRecord,
+    "direct_board_invitations": DirectInvitationRecord,
+    "user_blocks": UserBlockRecord,
+    "user_search": UserSearchRecord,
 }
 _DOC_CONFIG = ConfigDict(
     arbitrary_types_allowed=True,

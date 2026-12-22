@@ -11,6 +11,7 @@ from pymongo.errors import (
 from pymongo.write_concern import WriteConcern
 
 from app.core import odm
+from app.core.name_search import delete_search, write_search
 from app.core.security import hash_password
 from app.models.message import tombstone_document
 from app.models.user import UserModel
@@ -23,11 +24,12 @@ class AccountService:
         self.auth = auth if auth is not None else AuthService(db)
         self.users = db.users.with_options(write_concern=WriteConcern("majority"))
 
-    async def create(self, email: str, password: str):
+    async def create(self, email: str, password: str, *, discoverable=True):
         email = email.strip().casefold()
+        name = email.split("@", 1)[0]
         user = UserModel(
             _id=ObjectId(),
-            name=email.split("@", 1)[0],
+            name=name,
             email=email,
             password_hash=await self.auth.password_work.run(hash_password, password),
             email_verified=False,
@@ -35,8 +37,19 @@ class AccountService:
             auth_version=0,
             auth_serial=0,
         ).model_dump(by_alias=True)
+
+        async def insert(tx):
+            await odm.insert_one(self.db, "users", user, session=tx)
+            await write_search(self.db, user["_id"], user["name"], tx)
+            await odm.insert_one(
+                self.db,
+                "social_preferences",
+                {"_id": user["_id"], "discoverable": discoverable},
+                session=tx,
+            )
+
         try:
-            await odm.insert_one(self.db, "users", user)
+            await self.auth.transaction(insert)
         except DuplicateKeyError as exc:
             raise AuthError(
                 409, "email_exists", "An account with this email already exists."
@@ -74,6 +87,10 @@ class AccountService:
             if revoke:
                 update["$inc"] = {"auth_version": 1}
             await self.users.update_one({"_id": user["_id"]}, update, session=tx)
+            if "name" in submitted:
+                # Same transaction as the rename: the derived row is never stale
+                # and never caller-supplied (the payload schema forbids extras).
+                await write_search(self.db, user["_id"], submitted["name"], tx)
             if revoke:
                 await self.db.sessions.delete_many({"user_id": user["_id"]}, session=tx)
             # Serialize only after commit, with values from this transaction.
@@ -94,6 +111,22 @@ class AccountService:
             await self.auth.confirmed_user(user, sid, tx)
             await self._cleanup(user["_id"], tx)
             await self.db.sessions.delete_many({"user_id": user["_id"]}, session=tx)
+            await self.db.user_preferences.delete_one({"_id": user["_id"]}, session=tx)
+            await self.db.social_preferences.delete_one(
+                {"_id": user["_id"]}, session=tx
+            )
+            await self.db.user_blocks.delete_many(
+                {"$or": [{"blockerID": user["_id"]}, {"blockedID": user["_id"]}]},
+                session=tx,
+            )
+            await self.db.friendships.delete_many(
+                {"$or": [{"leftID": user["_id"]}, {"rightID": user["_id"]}]}, session=tx
+            )
+            await self.db.direct_board_invitations.delete_many(
+                {"$or": [{"senderID": user["_id"]}, {"recipientID": user["_id"]}]},
+                session=tx,
+            )
+            await delete_search(self.db, user["_id"], tx)
             await self.users.delete_one({"_id": user["_id"]}, session=tx)
 
         await self.auth.transaction(remove)
@@ -102,6 +135,7 @@ class AccountService:
         # Inventory: boards(createdBy/members), board_invitations(boardID),
         # todo_lists(boardID/ownerID), tasks(listID),
         # messages(listID/userID/replyTo), sessions(user_id).
+        # Preferences use the immutable account/board ID as their _id.
         # Include historical lists/messages even after a user left a board.
         boards = await self.db.boards.find(
             {"$or": [{"createdBy": uid}, {"members": uid}]},
@@ -141,6 +175,10 @@ class AccountService:
         await self.db.board_invitations.delete_many(
             {"boardID": {"$in": owned}}, session=tx
         )
+        await self.db.direct_board_invitations.delete_many(
+            {"boardID": {"$in": owned}}, session=tx
+        )
+        await self.db.board_preferences.delete_many({"_id": {"$in": owned}}, session=tx)
         await self.db.boards.delete_many({"_id": {"$in": owned}}, session=tx)
 
         await self.db.boards.update_many(

@@ -23,8 +23,9 @@ class BoardUpdate(BaseModel):
         default=None, min_length=1, max_length=128, strict=True
     )
     members: list[PyObjectId] | None = Field(default=None, max_length=1000)
+    allowInviteLinks: bool | None = Field(default=None, strict=True)
 
-    @field_validator("boardName", "members", mode="before")
+    @field_validator("boardName", "members", "allowInviteLinks", mode="before")
     @classmethod
     def reject_null(cls, value):
         if value is None:

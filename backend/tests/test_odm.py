@@ -167,7 +167,8 @@ def test_initialize_odm_uses_skip_indexes_majority_and_release(monkeypatch):
     init.assert_awaited_once()
     assert init.await_args.kwargs["skip_indexes"] is True
     bound_models = init.await_args.kwargs["document_models"]
-    assert len(bound_models) == 7
+    assert len(bound_models) == 13
+    assert "user_search" in {model.Settings.name for model in bound_models}
     assert all("_class_id" not in model.model_fields for model in bound_models)
     binding = odm._registry[odm._key(database)]
     assert all(
@@ -178,3 +179,69 @@ def test_initialize_odm_uses_skip_indexes_majority_and_release(monkeypatch):
     odm.release_odm(database)
     with pytest.raises(RuntimeError, match="not initialized"):
         asyncio.run(odm.find_one(database, "users", {}))
+
+
+def test_social_models_reject_self_relationships_and_unordered_pairs():
+    from datetime import UTC, datetime, timedelta
+
+    documents = make_document_family("social_validation")
+    _bind_for_model_validation(documents)
+    left, right = sorted((ObjectId(), ObjectId()))
+    now = datetime.now(UTC)
+    fields = {
+        "leftID": left,
+        "rightID": right,
+        "requestedBy": left,
+        "status": "pending",
+        "createdAt": now,
+        "updatedAt": now,
+        "expiresAt": now + timedelta(days=1),
+    }
+    assert documents["friendships"](**fields).leftID == left
+    with pytest.raises(ValueError):
+        documents["friendships"](**{**fields, "leftID": right, "rightID": left})
+    with pytest.raises(ValueError):
+        documents["friendships"](**{**fields, "expiresAt": None})
+    with pytest.raises(ValueError):
+        documents["direct_board_invitations"](
+            boardID=ObjectId(),
+            senderID=left,
+            recipientID=left,
+            status="pending",
+            createdAt=now,
+            updatedAt=now,
+            expiresAt=now + timedelta(days=1),
+        )
+
+
+def test_user_search_record_is_typed_and_separate_from_the_user_model():
+    from app.core.name_search import search_fields
+
+    documents = make_document_family("search_validation")
+    _bind_for_model_validation(documents)
+    fields = search_fields("Straße Ünal")
+    record = documents["user_search"](**fields)
+    exported = record.model_dump(by_alias=True, exclude_unset=True)
+    assert exported["search_name"] == fields["search_name"]
+    assert list(exported["search_grams"]) == list(fields["search_grams"])
+    assert "id" not in exported and "_class_id" not in exported
+    # Derived search data never becomes a canonical user field.
+    assert not [name for name in documents["users"].model_fields if "search" in name]
+    with pytest.raises(ValueError):
+        documents["user_search"](search_name="straße")  # grams are required
+    with pytest.raises(ValueError):
+        documents["user_search"](search_name="abc", search_grams="abc")
+    with pytest.raises(ValueError):
+        documents["user_search"](**fields, email="private@example.com")
+
+
+def test_block_model_rejects_self_blocking():
+    from datetime import UTC, datetime
+
+    documents = make_document_family("block_validation")
+    _bind_for_model_validation(documents)
+    uid = ObjectId()
+    with pytest.raises(ValueError):
+        documents["user_blocks"](
+            blockerID=uid, blockedID=uid, createdAt=datetime.now(UTC)
+        )

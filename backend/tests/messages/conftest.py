@@ -5,6 +5,7 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 from app.api.deps import current_identity
 from app.core import odm
+from app.core.abuse import AttemptLimiter
 from app.core.security import utcnow
 from app.main import create_app
 from app.services import message
@@ -89,7 +90,10 @@ def message_http(message_service, auth_settings):
     """Exercise HTTP validation without network access or live authentication."""
     message_service.db.sessions = AsyncMock()
     application = create_app(
-        auth_settings, message_service.db, initialize_database=False
+        auth_settings,
+        message_service.db,
+        initialize_database=False,
+        abuse_limiter=AttemptLimiter(),
     )
     application.dependency_overrides[current_identity] = lambda: (
         message_service.identity

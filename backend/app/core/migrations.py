@@ -12,7 +12,7 @@ from pymongo.errors import DuplicateKeyError
 from app.core.database import close_database_connection, db
 from app.models.user import UserModel
 
-LATEST_SCHEMA_VERSION = 1
+LATEST_SCHEMA_VERSION = 4
 _LOCK_LEASE = timedelta(minutes=2)
 
 
@@ -64,7 +64,65 @@ async def _migration_v1(database):
     await database.board_invitations.create_index("boardID")
 
 
-MIGRATIONS = ((1, _migration_v1),)
+async def _migration_v2(database):
+    """Indexes for exact case-insensitive discovery and bounded social inboxes."""
+    await database.users.create_index(
+        [("name", 1), ("disabled", 1), ("_id", 1)],
+        name="social_name_lookup",
+        collation={"locale": "en", "strength": 2},
+    )
+    await database.friendships.create_index(
+        [("leftID", 1), ("rightID", 1)], unique=True
+    )
+    for field in ("leftID", "rightID"):
+        await database.friendships.create_index([(field, 1), ("status", 1), ("_id", 1)])
+    await database.friendships.create_index("expiresAt", expireAfterSeconds=0)
+    await database.direct_board_invitations.create_index(
+        [("boardID", 1), ("recipientID", 1)], unique=True
+    )
+    for field in ("recipientID", "senderID"):
+        await database.direct_board_invitations.create_index(
+            [(field, 1), ("status", 1), ("_id", 1)]
+        )
+    await database.direct_board_invitations.create_index(
+        "expiresAt", expireAfterSeconds=0
+    )
+
+
+async def _migration_v3(database):
+    await database.user_blocks.create_index(
+        [("blockerID", 1), ("blockedID", 1)], unique=True
+    )
+    await database.user_blocks.create_index([("blockerID", 1), ("_id", 1)])
+    await database.user_blocks.create_index("blockedID")
+    for field in ("leftID", "rightID"):
+        await database.friendships.create_index(
+            [(field, 1), ("status", 1), ("readAt", 1)]
+        )
+    await database.direct_board_invitations.create_index(
+        [("recipientID", 1), ("status", 1), ("readAt", 1)]
+    )
+
+
+async def _migration_v4(database):
+    """Shared admission buckets and a separate, indexed name-search projection."""
+    from app.core.name_search import rebuild_search
+
+    await database.abuse_attempts.create_index("expiresAt", expireAfterSeconds=0)
+    await database.user_search.create_index(
+        [("search_grams", 1), ("_id", 1)],
+        name="social_substring_lookup",
+        collation={"locale": "simple"},
+    )
+    await rebuild_search(database)
+
+
+MIGRATIONS = (
+    (1, _migration_v1),
+    (2, _migration_v2),
+    (3, _migration_v3),
+    (4, _migration_v4),
+)
 
 
 async def _acquire_lock(database, owner, timeout=300):

@@ -26,8 +26,8 @@ def test_board_creation_deduplicates_members_and_scopes_reads(
 ):
     http, db = api
     other = create_account(http, db, "bob@example.com")
-    uid, oid = account["user"]["_id"], other["user"]["_id"]
-    members = [str(oid)] + ([str(uid), str(uid)] if include_owner else [])
+    uid = account["user"]["_id"]
+    members = [str(uid), str(uid)] if include_owner else []
     response = http.post(
         "/api/v1/boards/",
         json={
@@ -38,13 +38,24 @@ def test_board_creation_deduplicates_members_and_scopes_reads(
         headers=account["headers"],
     )
     assert response.status_code == 201, response.text
-    assert set(response.json()["members"]) == {str(uid), str(oid)}
+    assert set(response.json()["members"]) == {str(uid)}
     board = call(http, db.boards.find_one, {"_id": ObjectId(response.json()["_id"])})
     assert board["createdBy"] == uid
-    assert set(board["members"]) == {uid, oid}
+    assert set(board["members"]) == {uid}
     assert all(isinstance(member, ObjectId) for member in board["members"])
     assert type(board["mutation_serial"]) is int and board["mutation_serial"] == 0
     assert response.json()["createdBy"] == str(uid)
+    link = http.post(
+        f"/api/v1/boards/{response.json()['_id']}/invitations",
+        headers=account["headers"],
+    )
+    assert link.status_code == 201
+    accepted = http.post(
+        "/api/v1/boards/invitations/accept",
+        headers=other["headers"],
+        json={"token": link.json()["token"]},
+    )
+    assert accepted.status_code == 200, accepted.text
     for actor in [account, other]:
         boards = http.get("/api/v1/boards/", headers=actor["headers"])
         assert boards.status_code == 200

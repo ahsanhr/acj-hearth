@@ -3,6 +3,7 @@ from fastapi.responses import HTMLResponse
 
 from app.api.deps import current_identity, get_account_service, get_auth_service
 from app.api.v1.endpoints.auth import clear_refresh_cookie, public_user
+from app.core.abuse import resolve
 from app.schemas.user import (
     AccountPatch,
     PasswordConfirmation,
@@ -37,11 +38,17 @@ async def create_account(
     service=Depends(get_account_service),
 ):
     settings = request.app.state.settings
-    request.app.state.abuse_limiter.registration(
-        request.client.host if request.client else "unknown",
-        settings.AUTH_REGISTER_IP_LIMIT,
+    await resolve(
+        request.app.state.abuse_limiter.registration(
+            request.client.host if request.client else "unknown",
+            settings.AUTH_REGISTER_IP_LIMIT,
+        )
     )
-    user = await service.create(str(payload.email), payload.password.get_secret_value())
+    user = await service.create(
+        str(payload.email),
+        payload.password.get_secret_value(),
+        discoverable=payload.discoverable,
+    )
     return public_user(user)
 
 

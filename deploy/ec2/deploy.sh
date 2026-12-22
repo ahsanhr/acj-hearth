@@ -61,7 +61,16 @@ else:
     print("Legacy image: preserving the existing schema.")
 '
 cp "$STATE" "$STATE.previous"
-if compose "$NEXT" up -d --no-build --pull never --wait --wait-timeout 180 && smoke_test; then
+if compose "$NEXT" up -d --no-build --pull never --wait --wait-timeout 180 &&
+    # Reconcile names written by the previous app during the pre-rollout migration.
+    # Keep the canonical users collection compatible with rollback images.
+    compose "$NEXT" run --rm --no-deps --pull never hearth-api \
+        /app/.venv/bin/python -c '
+import importlib.util
+import runpy
+if importlib.util.find_spec("app.core.name_search") is not None:
+    runpy.run_module("app.core.name_search", run_name="__main__")
+' && smoke_test; then
     mv "$NEXT" "$STATE"
     echo "Hearth deployed: $TAG"
 else

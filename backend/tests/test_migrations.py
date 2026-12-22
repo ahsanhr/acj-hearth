@@ -122,7 +122,9 @@ def test_schema_verification_is_a_single_marker_read():
     with pytest.raises(RuntimeError, match="not migrated"):
         asyncio.run(verify_database_schema(database))
     assert database.schema_migrations.reads == 1
-    database.schema_migrations.rows[1] = {"_id": 1}
+    database.schema_migrations.rows[migrations.LATEST_SCHEMA_VERSION] = {
+        "_id": migrations.LATEST_SCHEMA_VERSION
+    }
     assert asyncio.run(verify_database_schema(database)) is True
     assert database.schema_migrations.reads == 2
 

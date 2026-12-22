@@ -103,9 +103,24 @@ def test_account_create_maps_duplicate_email_to_conflict(monkeypatch):
     users.with_options.return_value = users
     insert_one = AsyncMock(side_effect=DuplicateKeyError("duplicate"))
     monkeypatch.setattr("app.services.user.odm.insert_one", insert_one)
-    auth = SimpleNamespace(password_work=PasswordWorkGate())
+
+    async def transaction(callback):
+        return await callback(object())
+
+    # Account writes also maintain the separate user_search projection, so the
+    # mocked database must accept every write verb against that collection.
+    user_search = SimpleNamespace(
+        with_options=Mock(),
+        insert_one=AsyncMock(),
+        replace_one=AsyncMock(),
+        update_one=AsyncMock(),
+        delete_one=AsyncMock(),
+    )
+    user_search.with_options.return_value = user_search
+    auth = SimpleNamespace(password_work=PasswordWorkGate(), transaction=transaction)
     service = AccountService(
-        SimpleNamespace(users=users, sessions=AsyncMock()), auth=auth
+        SimpleNamespace(users=users, user_search=user_search, sessions=AsyncMock()),
+        auth=auth,
     )
     monkeypatch.setattr(
         "app.services.user.hash_password", lambda _: "$argon2id$test-hash"

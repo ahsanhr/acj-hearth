@@ -9,7 +9,7 @@ from pymongo.errors import PyMongoError
 from app.api.v1.api import api_router
 from app.api.v1.endpoints.health import router as health_router
 from app.core import odm
-from app.core.abuse import AttemptLimiter
+from app.core.abuse import SharedAttemptLimiter
 from app.core.config import settings as default_settings
 from app.core.database import db
 from app.core.observability import RequestLoggingMiddleware, log_database_error
@@ -19,7 +19,12 @@ from app.services.user import AccountService
 
 
 def create_app(
-    settings=None, database=None, *, initialize_database=True, run_migrations=False
+    settings=None,
+    database=None,
+    *,
+    initialize_database=True,
+    run_migrations=False,
+    abuse_limiter=None,
 ):
     config = default_settings if settings is None else settings
     database = db if database is None else database
@@ -48,9 +53,11 @@ def create_app(
     app = FastAPI(title="HEARTH API", lifespan=lifespan)
     app.state.settings = config
     app.state.database = database
-    app.state.abuse_limiter = AttemptLimiter(
-        capacity=config.AUTH_ABUSE_STORE_CAPACITY,
-        window=config.AUTH_ABUSE_WINDOW_SECONDS,
+    # Production always uses the shared Mongo limiter; tests inject explicitly.
+    app.state.abuse_limiter = (
+        SharedAttemptLimiter(database, window=config.AUTH_ABUSE_WINDOW_SECONDS)
+        if abuse_limiter is None
+        else abuse_limiter
     )
     app.state.auth_service = AuthService(
         database, password_work_capacity=config.AUTH_PASSWORD_WORK_CAPACITY
@@ -67,7 +74,16 @@ def create_app(
     @app.middleware("http")
     async def prevent_auth_caching(request: Request, call_next):
         response = await call_next(request)
-        if request.url.path.startswith(("/api/v1/auth", "/api/v1/users")):
+        if request.url.path.startswith(
+            (
+                "/api/v1/auth",
+                "/api/v1/users",
+                "/api/v1/social",
+                "/api/v1/friends",
+                "/api/v1/board-invitations",
+                "/api/v1/boards",
+            )
+        ):
             response.headers["Cache-Control"] = "no-store"
         return response
 

@@ -1,6 +1,9 @@
 import { api, clearSession, login, logout, refreshSession, register } from './api.js';
 import { enableNoteMovement, fitCanvas, placeNote } from './notes.js';
 import { renderMessages } from './messages.js';
+import { createProfile } from './profile.js';
+import { createNotifications } from './notifications.js';
+import { createOnboarding } from './onboarding.js';
 
 const initialUrl = new URL(window.location.href);
 let pendingInvitation = initialUrl.hash.startsWith('#invite=')
@@ -22,6 +25,45 @@ let boardsLoadVersion = 0;
 let listsCursor = null;
 let boardsCursor = null;
 const noteObserver = new ResizeObserver(() => fitCanvas($('lists')));
+const profile = createProfile({
+  getUser: () => user,
+  getBoards: () => boards,
+  getBoardsCursor: () => boardsCursor,
+  loadMoreBoards,
+  onBoardJoined: (id) => loadBoards(id),
+  onUserUpdated: (updated) => {
+    Object.assign(user, updated);
+    $('navbar-user-display-name').textContent = user.name;
+  },
+  onCredentialsChanged: (updated) => {
+    showLogin();
+    $('login-email').value = updated.email;
+    $('auth-status').textContent = 'Account details saved. Sign in again with your updated credentials.';
+  },
+  onBoardUpdated: (updated) => {
+    boards = boards.map((board) => board._id === updated._id ? updated : board);
+    renderHome();
+    renderBoardSelect();
+    if (activeBoard?._id === updated._id) {
+      activeBoard = updated;
+      $('board-heading').textContent = `${updated.boardName} Hearth`;
+      $('btn-invite').hidden = updated.allowInviteLinks === false;
+    }
+    $('board-select').value = activeBoard?._id || '';
+  },
+  openBoard: (id) => run($('board-select'), () => navigate(id)),
+});
+
+const notifications = createNotifications({ getUser: () => user, onUpdate: () => profile.refreshSocial() });
+const onboarding = createOnboarding({
+  getUser: () => user,
+  openView: () => {
+    showSection('view-onboarding');
+    if (!modal.open) modal.showModal();
+    modal.scrollTop = 0;
+  },
+  onComplete: () => { $('workspace').hidden = false; modal.close(); },
+});
 
 function showError(error) {
   const target = $(modal.open ? 'auth-error' : 'app-error');
@@ -32,16 +74,18 @@ function showError(error) {
 function clearErrors() {
   $('auth-error').hidden = true;
   $('app-error').hidden = true;
+  $('auth-status').textContent = '';
 }
 
 function showSection(id) {
-  ['view-welcome', 'view-login', 'view-signup', 'view-account'].forEach((view) => {
+  ['view-welcome', 'view-login', 'view-signup', 'view-onboarding', 'view-account'].forEach((view) => {
     $(view).hidden = view !== id;
   });
   clearErrors();
 }
 
 function showLogin(message) {
+  notifications.stop();
   clearSession();
   user = null;
   boards = [];
@@ -391,8 +435,7 @@ function renderHome() {
 }
 
 function renderAccountBoards() {
-  $('account-boards').replaceChildren(...boards.map((board) => element('li', board.boardName)));
-  $('account-boards-empty').hidden = boards.length > 0;
+  profile.renderBoards();
 }
 
 async function loadBoards(preferredId = routeBoardId()) {
@@ -419,7 +462,7 @@ function renderBoardSelect() {
   }));
 }
 
-$('btn-load-boards').addEventListener('click', (event) => run(event.currentTarget, async () => {
+async function loadMoreBoards() {
   if (!boardsCursor) return;
   const version = boardsLoadVersion;
   const page = await api(`/boards/page?cursor=${encodeURIComponent(boardsCursor)}`);
@@ -430,14 +473,17 @@ $('btn-load-boards').addEventListener('click', (event) => run(event.currentTarge
   renderHome();
   renderBoardSelect();
   if (modal.open && !$('view-account').hidden) renderAccountBoards();
-}));
+}
+$('btn-load-boards').addEventListener('click', (event) => run(event.currentTarget, loadMoreBoards));
 
 async function enterWorkspace() {
   user = await api('/users/me');
   $('navbar-user-display-name').textContent = user.name;
-  $('workspace').hidden = false;
-  modal.close();
+  $('workspace').hidden = true;
   await loadBoards();
+  if (!user) return;
+  notifications.start();
+  if (await onboarding.check()) { $('workspace').hidden = false; modal.close(); }
 }
 
 $('btn-goto-login').addEventListener('click', () => showSection('view-login'));
@@ -446,12 +492,18 @@ $('btn-login-back-welcome').addEventListener('click', () => showSection('view-we
 $('btn-signup-back-welcome').addEventListener('click', () => showSection('view-welcome'));
 
 $('navbar-user-display-name').addEventListener('click', () => {
-  $('account-user-display-name').textContent = user.name;
-  renderAccountBoards();
+  profile.show();
   showSection('view-account');
   modal.showModal();
+  modal.scrollTop = 0;
 });
 $('btn-account-back').addEventListener('click', () => modal.close());
+$('btn-notifications').addEventListener('click', () => {
+  profile.show();
+  showSection('view-account');
+  if (!modal.open) modal.showModal();
+  document.getElementById('social-panel').scrollIntoView({ block: 'start' });
+});
 
 modal.addEventListener('cancel', (event) => {
   if ($('view-account').hidden) event.preventDefault();
@@ -472,7 +524,8 @@ $('form-signup').addEventListener('submit', (event) => {
     const email = $('signup-email').value;
     const password = $('signup-password').value;
     const name = $('signup-name').value.trim();
-    await register(email, password);
+    const discoverable = $('signup-discoverable').checked;
+    await register(email, password, discoverable);
     // Registration does not accept a name or create a session.
     $('form-signup').reset();
     showSection('view-login');

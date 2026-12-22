@@ -72,15 +72,32 @@ export async function logout() {
   await cookieOperation(() => request('/auth/logout', { method: 'POST' }));
 }
 
-export function register(email, password) {
-  return request('/users', { method: 'POST', body: { email, password } });
+export function register(email, password, discoverable = true) {
+  return request('/users', { method: 'POST', body: { email, password, discoverable } });
+}
+
+export function updateAccount(changes, currentEmail) {
+  return api('/users/me', {
+    method: 'PATCH', body: changes, coordinateCookie: true,
+    onSuccess: (updated) => {
+      if (updated.email !== currentEmail || changes.new_password) clearSession();
+    },
+  });
 }
 
 export async function api(path, options = {}) {
+  const perform = (requestToken) => {
+    const work = async () => {
+      const data = await request(path, { ...options, token: requestToken });
+      options.onSuccess?.(data);
+      return data;
+    };
+    return options.coordinateCookie ? cookieOperation(work) : work();
+  };
   const token = accessToken;
   const version = sessionVersion;
   try {
-    return await request(path, { ...options, token });
+    return await perform(token);
   } catch (error) {
     // A request from an old session must not renew or replace a newer session.
     if (error.status !== 401 || version !== sessionVersion) throw error;
@@ -95,7 +112,7 @@ export async function api(path, options = {}) {
     }
     if (version !== sessionVersion) throw error;
     try {
-      return await request(path, { ...options, token: accessToken });
+      return await perform(accessToken);
     } catch (retryError) {
       if (retryError.status === 401 && version === sessionVersion) {
         clearSession();
