@@ -5,7 +5,7 @@ from datetime import timedelta
 
 from bson import ObjectId
 from tests.social.test_social import board, friend, get, invite, post
-from tests.support.accounts import create_account
+from tests.support.accounts import create_account, seed_name
 from tests.support.auth import call
 
 
@@ -99,12 +99,7 @@ def test_search_hides_blocked_and_disabled_people_but_not_from_bystanders(api, a
     for label in ("blocked", "bystander", "disabled"):
         people[label] = create_account(http, db, f"{label}@example.com")
         names[label] = f"Zephyr {label.title()}"
-        call(
-            http,
-            db.users.update_one,
-            {"_id": people[label]["user"]["_id"]},
-            {"$set": {"name": names[label]}},
-        )
+        seed_name(http, db, people[label], names[label])
     call(
         http,
         db.users.update_one,
@@ -120,12 +115,7 @@ def test_search_hides_blocked_and_disabled_people_but_not_from_bystanders(api, a
     found = get(http, account, "/users/search?q=ZEPHYR").json()["items"]
     assert [row["id"] for row in found] == [people["bystander"]["public"]["id"]]
     # Blocking is symmetric: the blocked side cannot find the blocker either.
-    call(
-        http,
-        db.users.update_one,
-        {"_id": account["user"]["_id"]},
-        {"$set": {"name": "Zephyr Warden"}},
-    )
+    seed_name(http, db, account, "Zephyr Warden")
     seen = get(http, people["blocked"], "/users/search?q=zephyr").json()["items"]
     assert account["public"]["id"] not in [row["id"] for row in seen]
     assert (

@@ -4,7 +4,7 @@ from bson import ObjectId
 from pymongo.asynchronous.collection import AsyncCollection
 from pymongo.errors import WriteError
 from tests.social.test_social import board, friend, get, invite, post, preferences
-from tests.support.accounts import create_account
+from tests.support.accounts import create_account, seed_name
 from tests.support.auth import PASSWORD, call
 
 
@@ -55,12 +55,7 @@ def test_signup_discovery_choice_is_atomic_and_partial_search_is_literal(
     )
     assert preferences(http, hidden, onboarding_completed=True)["discoverable"] is False
     other = create_account(http, db, "alexandra@example.com")
-    call(
-        http,
-        db.users.update_one,
-        {"_id": other["user"]["_id"]},
-        {"$set": {"name": "Alexandra Example"}},
-    )
+    seed_name(http, db, other, "Alexandra Example")
     result = get(http, account, "/users/search?q=lexa")
     assert [row["id"] for row in result.json()["items"]] == [other["public"]["id"]]
     assert "@example.com" not in result.text

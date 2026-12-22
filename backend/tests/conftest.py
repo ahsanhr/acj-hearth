@@ -43,6 +43,11 @@ def auth_settings():
         AUTH_ALLOWED_ORIGINS=["https://app.example.com"],
         # Concurrency tests isolate transaction behavior from password backpressure.
         AUTH_PASSWORD_WORK_CAPACITY=8,
+        # Integration fixtures create many accounts from one test-client IP against
+        # the shared limiter. Quota behavior is covered with explicit limiters in
+        # tests/auth/test_shared_limits.py, so only fixture capacity is raised here.
+        AUTH_REGISTER_IP_LIMIT=1000,
+        AUTH_LOGIN_IP_LIMIT=1000,
     )
 
 

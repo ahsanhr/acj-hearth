@@ -97,7 +97,16 @@ def test_authenticated_search_is_rate_limited_without_database(
     auth_settings, monkeypatch
 ):
     database = MagicMock()
-    app = create_app(auth_settings, database, initialize_database=False)
+    from app.core.abuse import AttemptLimiter
+
+    # Explicitly inject the synchronous in-process limiter (adapted by the app's
+    # resolve helper); the default SharedAttemptLimiter needs a real database.
+    app = create_app(
+        auth_settings,
+        database,
+        initialize_database=False,
+        abuse_limiter=AttemptLimiter(),
+    )
     app.dependency_overrides[current_identity] = lambda: (
         {"_id": ObjectId("111111111111111111111111")},
         {},

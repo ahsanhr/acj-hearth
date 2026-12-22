@@ -85,7 +85,14 @@ def test_login_api_returns_retry_after_and_ignores_forwarded_ip():
         AUTH_ALLOWED_ORIGINS=["https://app.example.com"],
         AUTH_LOGIN_ACCOUNT_LIMIT=1,
     )
-    app = create_app(settings, MagicMock(), initialize_database=False)
+    # Explicit injection keeps this mocked test off the default
+    # SharedAttemptLimiter; create_app adapts the synchronous AttemptLimiter.
+    app = create_app(
+        settings,
+        MagicMock(),
+        initialize_database=False,
+        abuse_limiter=AttemptLimiter(window=settings.AUTH_ABUSE_WINDOW_SECONDS),
+    )
     app.state.auth_service.login = AsyncMock(
         side_effect=AuthError(401, "invalid_credentials", "Invalid email or password.")
     )

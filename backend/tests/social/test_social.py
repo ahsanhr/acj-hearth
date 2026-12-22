@@ -1,5 +1,5 @@
 from bson import ObjectId
-from tests.support.accounts import create_account
+from tests.support.accounts import create_account, seed_name
 from tests.support.auth import PASSWORD, call
 
 
@@ -60,12 +60,7 @@ def test_search_disambiguates_ids_hides_email_and_respects_discovery(api, accoun
     other = create_account(http, db, "other@example.com")
     hidden = create_account(http, db, "hidden@example.com")
     for person in (other, hidden):
-        call(
-            http,
-            db.users.update_one,
-            {"_id": person["user"]["_id"]},
-            {"$set": {"name": "Same Name"}},
-        )
+        seed_name(http, db, person, "Same Name")
     result = get(http, account, "/users/search?q=same%20name")
     assert result.status_code == 200, result.text
     assert {row["id"] for row in result.json()["items"]} == {
@@ -287,6 +282,7 @@ def test_account_delete_cleans_social_links_without_deleting_other_accounts(
 def test_search_and_friend_lists_page_without_exposing_private_account_fields(
     api, account
 ):
+    from app.core.name_search import search_fields
     from app.core.security import utcnow
 
     http, db = api
@@ -314,6 +310,11 @@ def test_search_and_friend_lists_page_without_exposing_private_account_fields(
             }
         )
     call(http, db.users.insert_many, people)
+    call(
+        http,
+        db.user_search.insert_many,
+        [{"_id": row["_id"], **search_fields("Repeated Name")} for row in people],
+    )
     call(http, db.friendships.insert_many, relationships)
     for route in ["/users/search?q=Repeated%20Name", "/friends?view=friends"]:
         first = get(http, account, route).json()
