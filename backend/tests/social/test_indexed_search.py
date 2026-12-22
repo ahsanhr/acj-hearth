@@ -327,7 +327,7 @@ def _plan_stats(plan):
 
 
 def test_selective_lookup_uses_search_index_and_examines_few_candidates(
-    api, account, monkeypatch
+    api, account, monkeypatch, record_testsuite_property
 ):
     from app.core.name_search import (
         candidate_filter,
@@ -344,10 +344,20 @@ def test_selective_lookup_uses_search_index_and_examines_few_candidates(
     targets = ["Aqxzv One", "Bqxzv Two", "Cqxzv Three"]
     names = unrelated + targets
     assert len(unrelated) >= 500
+    users = [
+        {
+            **account["user"],
+            "_id": ObjectId(),
+            "name": name,
+            "email": f"directory{index}@example.com",
+        }
+        for index, name in enumerate(names)
+    ]
+    call(http, db.users.insert_many, users)
     call(
         http,
         db.user_search.insert_many,
-        [{"_id": ObjectId(), **search_fields(name)} for name in names],
+        [{"_id": user["_id"], **search_fields(user["name"])} for user in users],
     )
     total = call(http, db.user_search.count_documents, {})
 
@@ -372,7 +382,9 @@ def test_selective_lookup_uses_search_index_and_examines_few_candidates(
 
     with monkeypatch.context() as patch:
         patch.setattr(AsyncCollection, "aggregate", recording)
-        assert found(http, account, "QXZV") == []  # targets have no canonical users
+        assert found(http, account, "QXZV") == [
+            str(user["_id"]) for user in users[-len(targets) :]
+        ]
     assert len(captured) == 1, "search must use exactly one user_search aggregation"
     pipeline, options = captured[0]
 
@@ -398,6 +410,9 @@ def test_selective_lookup_uses_search_index_and_examines_few_candidates(
     assert "COLLSCAN" not in winning, winning
     assert stats["totalDocsExamined"] <= total // 10
     assert stats["totalKeysExamined"] < total
+    record_testsuite_property("directory_rows", total)
+    record_testsuite_property("source_documents_examined", stats["totalDocsExamined"])
+    record_testsuite_property("source_index_keys_examined", stats["totalKeysExamined"])
 
     # The candidate predicate alone returns the three targets via the index.
     direct = call(

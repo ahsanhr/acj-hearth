@@ -105,7 +105,9 @@ filters before page limits. Full-ID lookup continues to use the account `_id`
 index and permits discovery opt-out without bypassing blocks.
 
 The migration and the repeatable `python -m app.core.name_search` reconciliation
-command stream bounded batches. The deployment must run reconciliation after all
+command stream bounded batches, compare existing projections, and only open
+write transactions for missing or stale rows. A repeat run leaves fresh rows
+untouched. The deployment must run reconciliation after all
 old writers stop; direct database name edits also require reconciliation. The
 command reports counts or sanitized exception types, never names or emails.
 
