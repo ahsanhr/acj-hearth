@@ -3,15 +3,18 @@ from typing import Literal
 from fastapi import APIRouter, Depends, Query, Request
 
 from app.api.deps import current_identity, get_database
+from app.core.abuse import resolve
 from app.schemas.social import PersonTarget, SeenNotifications, SocialPreferences
 from app.services import blocking, notifications, social
 
 router = APIRouter()
 
 
-def _limit(request, identity, scope, count=30):
-    request.app.state.abuse_limiter.check(
-        (f"social:{scope}:{identity[0]['_id']}",), (count,)
+async def _limit(request, identity, scope, count=30):
+    await resolve(
+        request.app.state.abuse_limiter.check(
+            (f"social:{scope}:{identity[0]['_id']}",), (count,)
+        )
     )
 
 
@@ -23,7 +26,7 @@ async def search_users(
     identity=Depends(current_identity),
     database=Depends(get_database),
 ):
-    _limit(request, identity, "search", 60)
+    await _limit(request, identity, "search", 60)
     return await social.search_people(database, identity, q, cursor)
 
 
@@ -41,7 +44,7 @@ async def update_social_preferences(
     identity=Depends(current_identity),
     database=Depends(get_database),
 ):
-    _limit(request, identity, "preferences")
+    await _limit(request, identity, "preferences")
     return await social.change_preferences(database, identity, payload)
 
 
@@ -62,7 +65,7 @@ async def send_friend_request(
     identity=Depends(current_identity),
     database=Depends(get_database),
 ):
-    _limit(request, identity, "friend-requests", 10)
+    await _limit(request, identity, "friend-requests", 10)
     return await social.send_friend_request(database, identity, payload.user_id)
 
 
@@ -74,7 +77,7 @@ async def respond_to_friend_request(
     identity=Depends(current_identity),
     database=Depends(get_database),
 ):
-    _limit(request, identity, "friend-actions")
+    await _limit(request, identity, "friend-actions")
     return await social.respond_friend_request(database, identity, request_id, action)
 
 
@@ -85,7 +88,7 @@ async def remove_friend(
     identity=Depends(current_identity),
     database=Depends(get_database),
 ):
-    _limit(request, identity, "friend-actions")
+    await _limit(request, identity, "friend-actions")
     return await social.remove_friend(database, identity, user_id)
 
 
@@ -97,7 +100,7 @@ async def invite_to_board(
     identity=Depends(current_identity),
     database=Depends(get_database),
 ):
-    _limit(request, identity, "board-invitations", 10)
+    await _limit(request, identity, "board-invitations", 10)
     return await social.send_board_invitation(
         database, identity, board_id, payload.user_id
     )
@@ -121,7 +124,7 @@ async def respond_to_board_invitation(
     identity=Depends(current_identity),
     database=Depends(get_database),
 ):
-    _limit(request, identity, "board-actions")
+    await _limit(request, identity, "board-actions")
     return await social.respond_board_invitation(
         database, identity, invitation_id, action
     )
@@ -143,7 +146,7 @@ async def block_person(
     identity=Depends(current_identity),
     database=Depends(get_database),
 ):
-    _limit(request, identity, "blocks")
+    await _limit(request, identity, "blocks")
     return await blocking.block_user(database, identity, user_id)
 
 
@@ -154,7 +157,7 @@ async def unblock_person(
     identity=Depends(current_identity),
     database=Depends(get_database),
 ):
-    _limit(request, identity, "blocks")
+    await _limit(request, identity, "blocks")
     return await blocking.unblock_user(database, identity, user_id)
 
 

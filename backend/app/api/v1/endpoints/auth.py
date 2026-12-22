@@ -3,6 +3,7 @@ from datetime import UTC
 from fastapi import APIRouter, Depends, Request, Response
 
 from app.api.deps import current_identity, get_auth_service, require_origin
+from app.core.abuse import resolve
 from app.core.security import issue_access_token
 from app.schemas.token import AccessToken, SessionPublic
 from app.schemas.user import Credentials, UserPublic
@@ -57,11 +58,13 @@ async def login(
     service=Depends(get_auth_service),
 ):
     settings = request.app.state.settings
-    request.app.state.abuse_limiter.login(
-        request.client.host if request.client else "unknown",
-        str(payload.email),
-        settings.AUTH_LOGIN_ACCOUNT_LIMIT,
-        settings.AUTH_LOGIN_IP_LIMIT,
+    await resolve(
+        request.app.state.abuse_limiter.login(
+            request.client.host if request.client else "unknown",
+            str(payload.email),
+            settings.AUTH_LOGIN_ACCOUNT_LIMIT,
+            settings.AUTH_LOGIN_IP_LIMIT,
+        )
     )
     session, raw = await service.login(
         str(payload.email), payload.password.get_secret_value()

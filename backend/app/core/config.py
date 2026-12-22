@@ -20,7 +20,6 @@ class Settings(BaseSettings):
     AUTH_LOGIN_IP_LIMIT: int = 100
     AUTH_REGISTER_IP_LIMIT: int = 10
     AUTH_ABUSE_WINDOW_SECONDS: int = 60
-    AUTH_ABUSE_STORE_CAPACITY: int = 10000
     AUTH_PASSWORD_WORK_CAPACITY: int = 2
 
     def validate_auth(self):
@@ -29,7 +28,6 @@ class Settings(BaseSettings):
             "AUTH_LOGIN_IP_LIMIT",
             "AUTH_REGISTER_IP_LIMIT",
             "AUTH_ABUSE_WINDOW_SECONDS",
-            "AUTH_ABUSE_STORE_CAPACITY",
             "AUTH_PASSWORD_WORK_CAPACITY",
         ):
             if getattr(self, name) < 1:
