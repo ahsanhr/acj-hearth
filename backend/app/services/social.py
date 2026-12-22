@@ -1,13 +1,20 @@
 """Consensual friendships and private, owner-sent board invitation inboxes."""
 
 import math
-import re
 from datetime import timedelta
 
 from bson import ObjectId
 from pymongo import ReturnDocument
 
 from app.core import odm
+from app.core.name_search import (
+    COLLECTION,
+    INDEX_NAME,
+    MIN_QUERY_CHARS,
+    candidate_filter,
+    normalize,
+    verification_expr,
+)
 from app.core.security import utcnow
 from app.schemas.social import SocialPreferences
 from app.services.auth import AuthError
@@ -77,34 +84,74 @@ async def search_people(database, identity, query, cursor=None):
             "Enter part of a display name (2–128 characters) or a full user ID.",
         )
     by_id = ObjectId.is_valid(query)
-    match = {
-        "disabled": False,
-        **(
-            {"_id": ObjectId(query)}
-            if by_id
-            else {"name": {"$regex": re.escape(query), "$options": "i"}}
-        ),
-    }
+    normalized = normalize(query)
+    if not by_id and len(normalized) < MIN_QUERY_CHARS:
+        raise AuthError(
+            422,
+            "invalid_search",
+            "Enter part of a display name (2–128 characters) or a full user ID.",
+        )
     if by_id:
         if cursor:
             return {"items": [], "nextCursor": None}
+        # Exact-ID lookup bypasses discovery opt-out but not blocks/disabled.
+        source = database.users
+        options = {}
+        pipeline = [{"$match": {"_id": ObjectId(query), "disabled": False}}]
     else:
-        match = _page_filter(match, cursor)
-    pipeline = [{"$match": match}, {"$sort": {"_id": 1}}]
-    if not by_id:
-        pipeline.extend(
-            [
-                {
-                    "$lookup": {
-                        "from": "social_preferences",
-                        "localField": "_id",
-                        "foreignField": "_id",
-                        "as": "preferences",
+        # Candidates come from the derived user_search index (grams + _id order),
+        # then the *current* user is joined so disabled accounts and stale
+        # snapshots (name != indexed snapshot) are dropped before the limit.
+        source = database[COLLECTION]
+        # Simple binary collation must match the index; case folding is
+        # precomputed in search_name, so no collation is needed.
+        options = {"hint": INDEX_NAME}
+        position = {"$ne": actor, **({"$gt": parse_id(cursor)} if cursor else {})}
+        pipeline = [
+            {
+                "$match": {
+                    **candidate_filter(normalized),
+                    **verification_expr(normalized),
+                    "_id": position,
+                }
+            },
+            {"$sort": {"_id": 1}},
+            {
+                "$lookup": {
+                    "from": "users",
+                    "let": {"person": "$_id"},
+                    "pipeline": [
+                        {"$match": {"$expr": {"$eq": ["$_id", "$$person"]}}},
+                        {"$project": {"name": 1, "disabled": 1}},
+                    ],
+                    "as": "current",
+                }
+            },
+            {
+                "$match": {
+                    "$expr": {
+                        "$and": [
+                            {
+                                "$eq": [
+                                    {"$arrayElemAt": ["$current.disabled", 0]},
+                                    False,
+                                ]
+                            },
+                            {"$eq": [{"$arrayElemAt": ["$current.name", 0]}, "$name"]},
+                        ]
                     }
-                },
-                {"$match": {"preferences.discoverable": {"$ne": False}}},
-            ]
-        )
+                }
+            },
+            {
+                "$lookup": {
+                    "from": "social_preferences",
+                    "localField": "_id",
+                    "foreignField": "_id",
+                    "as": "preferences",
+                }
+            },
+            {"$match": {"preferences.discoverable": {"$ne": False}}},
+        ]
     pipeline.extend(
         [
             blocked_lookup(actor),
@@ -113,11 +160,9 @@ async def search_people(database, identity, query, cursor=None):
             {"$project": {"name": 1}},
         ]
     )
-    rows = await (
-        await database.users.aggregate(
-            pipeline, collation={"locale": "en", "strength": 2}, maxTimeMS=2000
-        )
-    ).to_list(length=PAGE_SIZE + 1)
+    rows = await (await source.aggregate(pipeline, maxTimeMS=2000, **options)).to_list(
+        length=PAGE_SIZE + 1
+    )
     ids = [row["_id"] for row in rows[:PAGE_SIZE]]
     relationships = await odm.find_many(
         database,

@@ -11,6 +11,7 @@ from pymongo.errors import (
 from pymongo.write_concern import WriteConcern
 
 from app.core import odm
+from app.core.name_search import delete_search, write_search
 from app.core.security import hash_password
 from app.models.message import tombstone_document
 from app.models.user import UserModel
@@ -25,9 +26,10 @@ class AccountService:
 
     async def create(self, email: str, password: str, *, discoverable=True):
         email = email.strip().casefold()
+        name = email.split("@", 1)[0]
         user = UserModel(
             _id=ObjectId(),
-            name=email.split("@", 1)[0],
+            name=name,
             email=email,
             password_hash=await self.auth.password_work.run(hash_password, password),
             email_verified=False,
@@ -38,6 +40,7 @@ class AccountService:
 
         async def insert(tx):
             await odm.insert_one(self.db, "users", user, session=tx)
+            await write_search(self.db, user["_id"], user["name"], tx)
             await odm.insert_one(
                 self.db,
                 "social_preferences",
@@ -84,6 +87,10 @@ class AccountService:
             if revoke:
                 update["$inc"] = {"auth_version": 1}
             await self.users.update_one({"_id": user["_id"]}, update, session=tx)
+            if "name" in submitted:
+                # Same transaction as the rename: the derived row is never stale
+                # and never caller-supplied (the payload schema forbids extras).
+                await write_search(self.db, user["_id"], submitted["name"], tx)
             if revoke:
                 await self.db.sessions.delete_many({"user_id": user["_id"]}, session=tx)
             # Serialize only after commit, with values from this transaction.
@@ -119,6 +126,7 @@ class AccountService:
                 {"$or": [{"senderID": user["_id"]}, {"recipientID": user["_id"]}]},
                 session=tx,
             )
+            await delete_search(self.db, user["_id"], tx)
             await self.users.delete_one({"_id": user["_id"]}, session=tx)
 
         await self.auth.transaction(remove)
