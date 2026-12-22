@@ -21,9 +21,10 @@ matching names. Emails and authentication fields are never returned by discovery
 - Search requires sign-in, supports literal case-insensitive partial names, and
   accepts a full user ID. Queries contain 2–128 characters and results page in
   batches of 20. Special regex characters are treated literally. Queries have a
-  two-second database execution budget and per-account rate limits. Large user
-  directories may eventually need a dedicated substring-search index/service;
-  the original exact-name index alone does not accelerate every substring query.
+  two-second database execution budget and shared per-account rate limits.
+  A native MongoDB index on precomputed name fragments narrows substring
+  candidates before literal verification; matching does not scan every name.
+  Common two-character fragments can still match many accounts.
 - Friend requests require the recipient to accept. Crossing requests do not silently
   become friendships. Duplicate outgoing requests reuse the pending request.
   Recipients can decline, senders can cancel, and new friend requests can be disabled.
@@ -61,8 +62,9 @@ Individual blocking is included. Reporting/moderation and email/push delivery wi
 be addressed separately, as requested. Typo-tolerant fuzzy search, a permanent
 activity/audit feed, and streaming notifications are also outside this change.
 Automatic updates use polling rather than an additional delivery service.
-Rate limits are process-local, as with the existing authentication limits; a
-multi-worker deployment needs a coordinated limit store. Inbox records are
+Rate-limit admissions are shared through the existing MongoDB replica set,
+including login, registration, and limited social actions. Password CPU work
+remains bounded per process. Inbox records are
 operational state, not a permanent invitation audit log.
 
 ## Persistence and consistency
@@ -70,7 +72,10 @@ operational state, not a permanent invitation audit log.
 Migration v2 creates discovery, unique friendship-pair and board/recipient, inbox
 paging, and expiry indexes. Migration v3 adds unique directional block records and
 block/unread lookup indexes. Existing account and board records need no backfill.
-The existing deployment migration step runs these versions before app startup.
+Migration v4 installs the shared admission TTL index and the native substring
+index, and backfills name projections. The deployment runs migrations before
+app startup and reconciles name projections after replacing the old containers
+to capture writes made by the previous version during rollout.
 
 Beanie models cover `social_preferences`, `friendships`, `direct_board_invitations`,
 and `user_blocks`. Ordinary reads and inserts use the scoped ODM helpers. Atomic
@@ -83,6 +88,26 @@ recipient/request version. Transient write conflicts retain the existing retryab
 expiry is enforced without waiting for MongoDB's TTL cleanup. Deletion cleans up
 social preferences, friendships, blocks, and invitations in the existing account
 transaction, including invitations attached to owned boards.
+
+## Indexed name discovery
+
+Names and queries use Unicode case folding without compatibility or accent
+normalization; punctuation remains literal, including leading dollar signs.
+Unique bigrams/trigrams provide bounded candidates, followed by a full substring
+check to reject fragment-only false matches.
+
+Private derived name data lives in `user_search`, keyed by the permanent account
+ID. Keeping it outside `users` preserves compatibility with older strict account
+models during rollout and rollback. Account creation, renaming, and deletion
+maintain the projection in the same transaction as the account mutation. Search
+joins current accounts and applies discovery, active-account, and reciprocal-block
+filters before page limits. Full-ID lookup continues to use the account `_id`
+index and permits discovery opt-out without bypassing blocks.
+
+The migration and the repeatable `python -m app.core.name_search` reconciliation
+command stream bounded batches. The deployment must run reconciliation after all
+old writers stop; direct database name edits also require reconciliation. The
+command reports counts or sanitized exception types, never names or emails.
 
 ## API
 

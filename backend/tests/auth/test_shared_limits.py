@@ -94,6 +94,8 @@ async def _outcome(call):
     try:
         await call
     except AuthError as error:
+        if error.status != 429:
+            raise
         assert error.status == 429 and error.code == "too_many_attempts"
         assert error.retry_after >= 1
         return error

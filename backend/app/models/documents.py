@@ -99,6 +99,14 @@ class UserBlockRecord(Document):
         return self
 
 
+class UserSearchRecord(Document):
+    """Private name projection kept outside the canonical account record."""
+
+    name: str
+    search_name: str
+    search_grams: list[str]
+
+
 _DTO_BLUEPRINTS = {
     "users": UserModel,
     "boards": Board,
@@ -112,6 +120,7 @@ _DTO_BLUEPRINTS = {
     "friendships": FriendshipRecord,
     "direct_board_invitations": DirectInvitationRecord,
     "user_blocks": UserBlockRecord,
+    "user_search": UserSearchRecord,
 }
 _DOC_CONFIG = ConfigDict(
     arbitrary_types_allowed=True,

@@ -12,7 +12,7 @@ from pymongo.errors import DuplicateKeyError
 from app.core.database import close_database_connection, db
 from app.models.user import UserModel
 
-LATEST_SCHEMA_VERSION = 3
+LATEST_SCHEMA_VERSION = 4
 _LOCK_LEASE = timedelta(minutes=2)
 
 
@@ -104,7 +104,25 @@ async def _migration_v3(database):
     )
 
 
-MIGRATIONS = ((1, _migration_v1), (2, _migration_v2), (3, _migration_v3))
+async def _migration_v4(database):
+    """Shared admission buckets and a separate, indexed name-search projection."""
+    from app.core.name_search import rebuild_search
+
+    await database.abuse_attempts.create_index("expiresAt", expireAfterSeconds=0)
+    await database.user_search.create_index(
+        [("search_grams", 1), ("_id", 1)],
+        name="social_substring_lookup",
+        collation={"locale": "simple"},
+    )
+    await rebuild_search(database)
+
+
+MIGRATIONS = (
+    (1, _migration_v1),
+    (2, _migration_v2),
+    (3, _migration_v3),
+    (4, _migration_v4),
+)
 
 
 async def _acquire_lock(database, owner, timeout=300):

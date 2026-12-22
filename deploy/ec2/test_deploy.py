@@ -42,6 +42,8 @@ if 'login' in args: sys.stdin.read()
 mode = os.environ['FAKE_MODE']
 if 'pull' in args and mode == 'pull-fail': sys.exit(1)
 if 'run' in args and mode == 'migration-fail': sys.exit(1)
+if 'run' in args and mode == 'search-reconcile-fail':
+    if any('app.core.name_search' in arg for arg in args): sys.exit(1)
 if 'up' in args:
     previous = any(a.endswith('.previous') for a in args)
     if mode == 'rollback-fail' or (mode == 'deploy-fail' and not previous): sys.exit(1)
@@ -93,6 +95,18 @@ if '--write-out' in sys.argv:
         rollout = next(c for c in self.commands if "up" in c)
         self.assertIn("--no-build", rollout)
         self.assertIn("never", rollout)
+        migration = next(
+            i
+            for i, command in enumerate(self.commands)
+            if any("app.core.migrations" in arg for arg in command)
+        )
+        reconciliation = next(
+            i
+            for i, command in enumerate(self.commands)
+            if any("app.core.name_search" in arg for arg in command)
+        )
+        self.assertLess(migration, self.commands.index(rollout))
+        self.assertLess(self.commands.index(rollout), reconciliation)
 
     def test_first_deployment_seeds_local_rollback_images(self):
         self.state.unlink()
@@ -129,6 +143,13 @@ if '--write-out' in sys.argv:
 
     def test_failed_rollout_restores_previous_images(self):
         result = self.run_deploy("deploy-fail")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("Previous Hearth deployment restored", result.stderr)
+        self.assertEqual(sum("up" in c for c in self.commands), 2)
+        self.assertEqual(self.state.read_text(), OLD)
+
+    def test_failed_search_reconciliation_restores_previous_images(self):
+        result = self.run_deploy("search-reconcile-fail")
         self.assertEqual(result.returncode, 1)
         self.assertIn("Previous Hearth deployment restored", result.stderr)
         self.assertEqual(sum("up" in c for c in self.commands), 2)

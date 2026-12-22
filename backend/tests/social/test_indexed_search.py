@@ -425,6 +425,27 @@ def test_selective_lookup_uses_search_index_and_examines_few_candidates(
     assert index.get("collation", {}).get("locale", "simple") == "simple"
 
 
+def test_v4_migration_backfills_existing_accounts_and_skips_completed_work(
+    api, account
+):
+    from app.core.migrations import apply_migrations
+    from app.core.name_search import search_fields
+
+    http, db = api
+    # Model a v3 database: accounts exist but no search projection does.
+    call(http, db.user_search.delete_many, {})
+    call(http, db.schema_migrations.delete_one, {"_id": 4})
+    before = call(http, db.users.find_one, {"_id": account["user"]["_id"]})
+    call(http, apply_migrations, db)
+    row = search_row(http, db, account)
+    assert row == {"_id": before["_id"], **search_fields(before["name"])}
+    assert call(http, db.users.find_one, {"_id": before["_id"]}) == before
+    assert call(http, db.schema_migrations.count_documents, {"_id": 4}) == 1
+    call(http, apply_migrations, db)
+    assert search_row(http, db, account) == row
+    assert call(http, db.schema_migrations.count_documents, {"_id": 4}) == 1
+
+
 def test_backfill_rebuilds_legacy_users_idempotently_without_touching_users(
     api, account
 ):

@@ -56,19 +56,29 @@ tests replace these IO boundaries; real MongoDB integration and full-stack HTTPS
 tests verify the actual ODM behavior, transaction rollback, and database isolation.
 
 Migration v2 installs social indexes. Migration v3 adds blocking and unread-inbox
-indexes.
+indexes. Migration v4 adds shared rate-limit expiry and indexed substring
+search, and backfills the separate `user_search` collection.
 See [social behavior, assumptions, gaps, and API](SOCIAL.md) for the full
 friend and direct-invitation flows.
 
 Login attempts are limited to 20/minute per normalized email and 100/minute per
 client IP; registration is limited to 10/minute per IP. The IP is taken only
 from the direct connection (`request.client.host`), so forwarded headers must be
-handled by a trusted proxy configuration before the app if needed. The process
-keeps a bounded 10,000-key, 60-second attempt store and fails closed with 429 if
-it fills. Password hashing and verification share a two-worker per-process CPU
-gate; requests that cannot acquire a slot receive 429. These limits are local
-to each process. Multi-worker or multi-instance deployments need a shared
-rate-limit store and coordinated password-work capacity.
+handled by a trusted proxy configuration before the app if needed. MongoDB
+stores rolling-window admissions shared by every worker and instance using the
+same database. Login's account and IP budgets commit together; denied attempts
+consume neither budget. Buckets use server timestamps, majority writes, opaque
+IDs, bounded timestamp lists, and an expiry index. Expired events are ignored
+immediately even if TTL cleanup lags. Database failures fail closed with 503;
+429 responses include `Retry-After`. No Redis service or new credentials are needed.
+The old `AUTH_ABUSE_STORE_CAPACITY` setting is obsolete; TTL and per-bucket limits
+bound the shared store rather than a process-local global key cap.
+
+Password hashing and verification retain a per-process CPU gate (default two
+slots); requests that cannot acquire a slot receive 429. Size worker count and
+CPU capacity together. Password CPU capacity is separate from the shared attempt
+budgets. Mocked API tests explicitly inject the local `AttemptLimiter` helper;
+production always defaults to MongoDB, even when schema initialization is skipped.
 
 ## API
 
@@ -182,8 +192,9 @@ See the [backend test guide](tests/README.md) for setup, equivalence classes,
 coverage, and commands, or the [frontend test guide](../frontend/tests/README.md)
 for browser tests.
 
-Password recovery, email verification, account re-enablement, and rate limiting
-are not implemented; public login is not hardened against automated guessing.
+Password recovery, email verification delivery, and account re-enablement
+remain follow-up work. Shared attempt limits cover login, registration, and
+limited social actions; they do not replace upstream traffic filtering.
 
 ### Resource validation and invitations
 
